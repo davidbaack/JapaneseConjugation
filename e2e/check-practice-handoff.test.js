@@ -76,7 +76,7 @@ for (const answerMode of ['input', 'choice']) {
       formList.getByRole('checkbox', { name: 'Verb basics', exact: true }),
     ).toBeChecked();
     if (answerMode === 'input') {
-      await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('yomanai');
+      await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('読まない');
     } else {
       await page.getByRole('button', { name: /^(読まない|よまない)$/ }).click();
     }

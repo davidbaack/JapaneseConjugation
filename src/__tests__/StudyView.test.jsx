@@ -1834,6 +1834,116 @@ describe('StudyView continuous Practice startup', () => {
     expect(screen.getAllByText('Correct.').length).toBeGreaterThan(0);
   });
 
+  it.each(['live', 'off'])('grades the written form with Kana help %s', async (kanaAssist) => {
+    const word = STARTER_VERBS.find((entry) => entry.dict === '見る');
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedApp.value = makeApp({
+      setState,
+      allWords: [word],
+      studyFocus: { word, type },
+      practicePrefs: { ...DEFAULT_PREFS, kanaAssist },
+    });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Answer' });
+    fireEvent.change(input, { target: { value: '見' } });
+    expect(input.className).not.toContain('border-rose-400');
+    expect(setState).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '見た' } });
+    if (kanaAssist === 'off') {
+      expect(setState).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+    }
+
+    await screen.findByRole('heading', { name: 'Correct.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    const nextState = resolveStateUpdate(setState.mock.calls[0][0]);
+    expect(nextState.practiceStats.byType[type]).toMatchObject({ attempted: 1, correct: 1 });
+    expect(nextState.mistakes).toEqual([]);
+  });
+
+  it('accepts the written form of a custom word with a katakana stem', async () => {
+    const word = { dict: 'サボる', reading: 'さぼる', meaning: 'to slack off', group: 'godan' };
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedApp.value = makeApp({ setState, allWords: [word], studyFocus: { word, type } });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Answer' });
+    fireEvent.change(input, { target: { value: 'サボ' } });
+    expect(input.className).not.toContain('border-rose-400');
+    expect(setState).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'サボった' } });
+
+    await screen.findByRole('heading', { name: 'Correct.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(resolveStateUpdate(setState.mock.calls[0][0]).practiceStats.byType[type]).toMatchObject({
+      attempted: 1,
+      correct: 1,
+    });
+  });
+
+  it('leaves IME candidates ungraded until the written answer is committed', async () => {
+    const word = STARTER_VERBS.find((entry) => entry.dict === '見る');
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedApp.value = makeApp({ setState, allWords: [word], studyFocus: { word, type } });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Answer' });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'けんた' } });
+    expect(input.className).not.toContain('border-rose-400');
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+    expect(setState).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '見た' } });
+    expect(setState).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input);
+
+    await screen.findByRole('heading', { name: 'Correct.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(resolveStateUpdate(setState.mock.calls[0][0]).practiceStats.lifetime).toMatchObject({
+      attempted: 1,
+      correct: 1,
+    });
+  });
+
+  it.each([
+    ['見た', true],
+    ['見て', false],
+    ['診た', false],
+    ['映画を見た。', false],
+  ])('grades only the exact written sentence blank when given %s', async (answer, correct) => {
+    const word = STARTER_VERBS.find((entry) => entry.dict === '見る');
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedSentences.bundled.mockResolvedValue(
+      approvedSentenceEntry(word, type, '映画を{w}。', 'I watched a movie.'),
+    );
+    mockedApp.value = makeApp({
+      setState,
+      allWords: [word],
+      studyFocus: { word, type },
+      practicePrefs: { ...DEFAULT_PREFS, sentenceMode: true },
+    });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Fill only the blank' });
+    fireEvent.change(input, { target: { value: answer } });
+    if (!correct) fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+
+    await screen.findByRole('heading', { name: correct ? 'Correct.' : 'Not quite.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(resolveStateUpdate(setState.mock.calls[0][0]).practiceStats.lifetime).toMatchObject({
+      attempted: 1,
+      correct: Number(correct),
+    });
+  });
+
   it('counts a coaching-hinted exact answer as correct', async () => {
     const setState = vi.fn();
     const target = STARTER_VERBS[0];
@@ -1869,7 +1979,7 @@ describe('StudyView continuous Practice startup', () => {
     expect(screen.queryByText(/marked as a miss/)).toBeNull();
   });
 
-  it('counts revealed kana followed by an exact answer as an assisted miss', async () => {
+  it.each(['たべた', '食べた'])('keeps %s assisted after revealing kana', async (answer) => {
     const setState = vi.fn();
     const target = STARTER_VERBS[0];
     const type = 'plain-past';
@@ -1895,7 +2005,7 @@ describe('StudyView continuous Practice startup', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reveal next kana' }));
     await waitFor(() => expect(input.value).toBe(firstKana));
 
-    fireEvent.change(input, { target: { value: expected } });
+    fireEvent.change(input, { target: { value: answer } });
     fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
 
     await waitFor(() => expect(setState).toHaveBeenCalled());

@@ -118,6 +118,7 @@ const CORRECT_AUTO_ADVANCE_MS = 850;
 const SENTENCE_PROMPT_GRACE_MS = 250;
 const SENTENCE_ENTRY_FRESH_MS = 60_000;
 const SESSION_RECENT_OUTCOME_LIMIT = 6;
+const KANJI = /\p{Script=Han}/u;
 const ANSWER_STYLE_OPTIONS = [
   { id: 'input', label: 'Type' },
   { id: 'choice', label: 'Choose' },
@@ -721,6 +722,21 @@ export default function StudyView({ mode = 'practice' }) {
       ? conjugateItem(current.verb, sourceTypeForReading)
       : conjugateItem(current.verb, current.type)
     : '';
+  const expected = reverseDrill ? current?.verb.reading || '' : sourceForm;
+  const writtenAnswer = current
+    ? reverseDrill
+      ? current.verb.dict
+      : surfaceFormFor(current.verb, current.type)
+    : '';
+  const normalizedWrittenAnswer = toHiragana(writtenAnswer || expected);
+
+  function canCoachKanaInput(input) {
+    if (answerComposingRef.current || KANJI.test(input)) return false;
+    if (expected === normalizedWrittenAnswer) return true;
+    // A distinct written prefix can also contain katakana, as in サボる.
+    const prefix = toHiraganaProgress(input);
+    return expected.startsWith(prefix) || !normalizedWrittenAnswer.startsWith(prefix);
+  }
   const sourceStrategyPrefs = useMemo(() => {
     // Main Practice is dictionary -> target only; form-to-form work lives in Drills > Transform.
     if (!transformationMode) return { ...practicePrefs, promptForm: 'dictionary' };
@@ -1236,7 +1252,7 @@ export default function StudyView({ mode = 'practice' }) {
     if (!current) return;
     if (phase !== 'answering') return;
     if (reverseDrill) return;
-    if (!typedAnswerMode) return;
+    if (!typedAnswerMode || !canCoachKanaInput(answer)) return;
     const cells = kanaCoachCells(sourceForm, answer, 0, true, 0);
     let committed = 0;
     for (const c of cells) {
@@ -1467,7 +1483,6 @@ export default function StudyView({ mode = 'practice' }) {
     );
   }
 
-  const expected = reverseDrill ? current.verb.reading : sourceForm;
   const practicedType = reverseDrill ? sourceTypeForReading : current.type;
   const contextualPracticeStats = transformationMode
     ? null
@@ -1484,9 +1499,9 @@ export default function StudyView({ mode = 'practice' }) {
   const targetEnglish = reverseDrill
     ? exerciseEnglishForForm(current.verb, null)
     : exerciseEnglishForForm(current.verb, current.type);
-  const spokenAnswerTargets = reverseDrill
-    ? [current.verb.reading, current.verb.dict]
-    : [expected, surfaceFormFor(current.verb, current.type)];
+  const spokenAnswerTargets = [expected, writtenAnswer];
+  const matchesTypedAnswer = (normalized) =>
+    normalized === expected || normalized === normalizedWrittenAnswer;
   const speechMatch =
     answerMode === 'speak' && answer.trim()
       ? spokenAnswerResult(spokenAnswerTargets, answer)
@@ -1553,6 +1568,7 @@ export default function StudyView({ mode = 'practice' }) {
   // Guided kana is now an in-box "reveal next" action, not a separate mode.
   const guidedKana = false;
   const liveKana = typedAnswerMode && !reverseDrill && liveKanaHelpEnabled;
+  const showLiveKana = liveKana && canCoachKanaInput(answer);
   const coachPreview = toHiragana(answer);
   const coachProgress = toHiraganaProgress(answer);
   const preview = coachPreview;
@@ -1572,7 +1588,7 @@ export default function StudyView({ mode = 'practice' }) {
         : coachTypedCount > expectedKanaCount
           ? 'Extra kana after the answer.'
           : '';
-  const liveCells = liveKana
+  const liveCells = showLiveKana
     ? kanaCoachCells(expected, answer, coachRevealed, holdKanaFeedback, greenRevealed)
     : [];
   const liveWrongIndex = liveCells.findIndex((c) => c.state === 'wrong' || c.state === 'extra');
@@ -1585,7 +1601,7 @@ export default function StudyView({ mode = 'practice' }) {
         ? ''
         : '';
   const liveAnswerTone =
-    liveKana && phase === 'answering'
+    showLiveKana && phase === 'answering'
       ? liveWrongIndex >= 0
         ? 'wrong'
         : preview === expected
@@ -2073,6 +2089,7 @@ export default function StudyView({ mode = 'practice' }) {
   }
 
   function submit(choiceValue, options = {}) {
+    if (answerComposingRef.current && choiceValue === undefined) return;
     if (autoAdvanceRef.current) {
       clearTimeout(autoAdvanceRef.current);
       autoAdvanceRef.current = null;
@@ -2096,7 +2113,9 @@ export default function StudyView({ mode = 'practice' }) {
         : dictionaryAnswerMatches(raw, current.verb)
       : spoken
         ? spokenAnswerResult(spokenAnswerTargets, raw).ok
-        : normalized === expected;
+        : fromTypedInput
+          ? matchesTypedAnswer(normalized)
+          : raw === expected;
     const ok = finalOk && (spoken || (!hadKanaMistakeRef.current && !usedAnswerHelpRef.current));
     if (choiceValue !== undefined) setAnswer(raw);
     const rid = current.id;
@@ -2351,7 +2370,7 @@ export default function StudyView({ mode = 'practice' }) {
   }
 
   function rememberKanaMistake(nextAnswer, enabled) {
-    if (!enabled) return;
+    if (!enabled || !canCoachKanaInput(nextAnswer)) return;
     const cells = kanaCoachCells(expected, nextAnswer, coachRevealed, true);
     if (cells.some((c) => c.state === 'wrong' || c.state === 'extra')) {
       if (!hadKanaMistakeRef.current) wrongSnapshotRef.current = nextAnswer;
@@ -2360,21 +2379,22 @@ export default function StudyView({ mode = 'practice' }) {
   }
 
   function updateTypedAnswer(nextAnswer, options = {}) {
-    rememberKanaMistake(nextAnswer, options.trackKanaMistake !== false);
     setAnswer(nextAnswer);
+    if (answerComposingRef.current) return;
+    rememberKanaMistake(nextAnswer, options.trackKanaMistake !== false);
     if (
-      !answerComposingRef.current &&
       liveKana &&
       phase === 'answering' &&
       !!expected &&
-      toHiragana(nextAnswer) === expected
+      matchesTypedAnswer(toHiragana(nextAnswer))
     ) {
       submit(nextAnswer, { fromTypedInput: true });
     }
   }
 
   function updateAnswerFromInput(event, options = {}) {
-    const nextAnswer = event.nativeEvent?.isComposing
+    if (event.nativeEvent?.isComposing) answerComposingRef.current = true;
+    const nextAnswer = answerComposingRef.current
       ? event.target.value
       : toKanaInputValue(event.target.value);
     updateTypedAnswer(nextAnswer, options);
