@@ -26,7 +26,7 @@ function FormStrengthPanel({
   return (
     <aside
       aria-label="Form strength"
-      className="min-w-0 rounded-2xl border border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1"
+      className="min-w-0 rounded-2xl border border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-xs font-semibold text-stone-800 dark:text-stone-100">Form strength</h2>

@@ -1382,9 +1382,9 @@ export default function StudyView({ mode = 'practice' }) {
     );
   }
 
-  const exerciseGridClass = transformationMode
+  const exerciseStackClass = transformationMode
     ? ''
-    : 'grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]';
+    : 'mx-auto max-w-4xl space-y-4 max-[359px]:space-y-3';
   const formPanel = !transformationMode && (
     <FormStrengthPanel
       rows={formStrengthRows}
@@ -1430,9 +1430,8 @@ export default function StudyView({ mode = 'practice' }) {
               onFormGroupChange={chooseFocusFormGroup}
             />
           )}
-          <div key="practice-exercise" className={exerciseGridClass}>
-            {formPanel}
-            <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center dark:border-stone-800 dark:bg-stone-900 lg:col-start-1 lg:row-start-1">
+          <div key="practice-exercise" className={exerciseStackClass}>
+            <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center dark:border-stone-800 dark:bg-stone-900">
               {incompatibleWord && recoveryTypes.length ? (
                 <div className="space-y-4 text-left">
                   <h2 className="font-semibold text-stone-800 dark:text-stone-100">
@@ -1509,6 +1508,7 @@ export default function StudyView({ mode = 'practice' }) {
                 </>
               )}
             </div>
+            {formPanel}
           </div>
         </div>
       </div>
@@ -1646,7 +1646,7 @@ export default function StudyView({ mode = 'practice' }) {
       : liveAnswerTone === 'correct'
         ? 'border-emerald-400 dark:border-emerald-700 focus:border-emerald-500 dark:focus:border-emerald-600'
         : 'border-stone-200 dark:border-stone-800 focus:border-indigo-500';
-  const answerInputClassName = `flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 ${answerInputBorderClass} rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 caret-stone-800 dark:caret-stone-100 focus-visible:ring-2 focus-visible:ring-indigo-500/40 transition`;
+  const answerInputClassName = `flex-1 min-w-0 py-3 text-xl text-center border-2 ${answerInputBorderClass} rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 caret-stone-800 dark:caret-stone-100 focus-visible:ring-2 focus-visible:ring-indigo-500/40 transition`;
   const answerFeedbackClassName =
     liveAnswerTone === 'wrong'
       ? 'text-rose-700 dark:text-rose-400'
@@ -3021,14 +3021,13 @@ export default function StudyView({ mode = 'practice' }) {
             </div>
           </section>
         )}
-        <div key="practice-exercise" className={exerciseGridClass}>
-          {formPanel}
+        <div key="practice-exercise" className={exerciseStackClass}>
           <div
             ref={exerciseRef}
             role={transformationMode ? undefined : 'region'}
             aria-label={transformationMode ? undefined : 'Practice exercise'}
             tabIndex={transformationMode ? undefined : -1}
-            className="min-w-0 lg:col-start-1 lg:row-start-1"
+            className="min-w-0"
           >
             {sentencePromptPending && (
               <div
@@ -3270,6 +3269,7 @@ export default function StudyView({ mode = 'practice' }) {
               />
             )}
           </div>
+          {formPanel}
         </div>
       </div>
     </div>
