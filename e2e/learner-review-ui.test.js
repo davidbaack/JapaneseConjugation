@@ -129,17 +129,23 @@ test('Practice keeps the target above reachable mobile answer controls', async (
   await expect(page.getByText('New to conjugation?', { exact: true })).toHaveCount(0);
   await expectAbove(target, answer);
   const answerDock = page.locator('[data-action-dock]').filter({ has: answer });
-  await answerDock.scrollIntoViewIfNeeded();
-  await expect(answerDock).toBeInViewport({ ratio: 1 });
-  await expect(answer).toBeInViewport({ ratio: 1 });
-  await expect(target).toBeInViewport({ ratio: 1 });
+  const controls = [
+    answerDock,
+    answer,
+    target,
+    ...['Check (Enter)', 'Hint', 'Reveal', 'Skip'].map((name) =>
+      page.getByRole('button', { name, exact: true }),
+    ),
+  ];
+  await expect(async () => {
+    await answerDock.evaluate((dock) =>
+      dock.scrollIntoView({ block: 'center', behavior: 'instant' }),
+    );
+    for (const control of controls) {
+      await expect(control).toBeInViewport({ ratio: 1, timeout: 500 });
+    }
+  }).toPass({ timeout: 5000 });
   await expectAbove(target, answer);
-  await expect(page.getByRole('button', { name: 'Check (Enter)', exact: true })).toBeInViewport({
-    ratio: 1,
-  });
-  for (const name of ['Hint', 'Reveal', 'Skip']) {
-    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
-  }
   await page.getByRole('tab', { name: 'Drills', exact: true }).click();
   await page.getByRole('tab', { name: /^Transform/ }).click();
   await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
