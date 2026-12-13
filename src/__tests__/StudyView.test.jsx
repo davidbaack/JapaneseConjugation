@@ -2145,7 +2145,7 @@ describe('StudyView continuous Practice startup', () => {
     });
   });
 
-  it('keeps the concise miss diagnosis visible and discloses the detailed rule on demand', async () => {
+  it('keeps the concise miss diagnosis visible and opens the detailed rule by default', async () => {
     const target = STARTER_VERBS.find((word) => word.group === 'godan');
     expect(target).toBeTruthy();
     const type = 'plain-negative';
@@ -2185,14 +2185,14 @@ describe('StudyView continuous Practice startup', () => {
     expect(within(reviewRegion).queryByText(/does not match the requested/)).toBeNull();
     const answerBreakdown = within(reviewRegion).getByText('Explain the rule').closest('details');
     expect(answerBreakdown).toBeTruthy();
-    expect(answerBreakdown.open).toBe(false);
-    expect(within(answerBreakdown).queryByText('More')).toBeNull();
-    fireEvent.click(within(answerBreakdown).getByText('Explain the rule'));
     expect(answerBreakdown.open).toBe(true);
+    expect(within(answerBreakdown).queryByText('More')).toBeNull();
     expect(within(answerBreakdown).getByText('Visual Rule Path')).toBeTruthy();
     expect(within(answerBreakdown).getByText('Row visual')).toBeTruthy();
     expect(within(answerBreakdown).getByText('1. What category is this and why?')).toBeTruthy();
     expect(within(answerBreakdown).queryByText('Rule')).toBeNull();
+    fireEvent.click(within(answerBreakdown).getByText('Explain the rule'));
+    expect(answerBreakdown.open).toBe(false);
     expect(within(reviewRegion).getByText('Walk through this form in Guide')).toBeTruthy();
     expect(within(reviewRegion).getByText(/Drills this same word and target form/)).toBeTruthy();
     expect(
@@ -2317,7 +2317,7 @@ describe('StudyView continuous Practice startup', () => {
     expect(nextButton.parentElement.className).toContain('sticky');
     expect(nextButton.parentElement.style.paddingBottom).toContain('safe-area-inset-bottom');
     const answerBreakdown = screen.getByText('Explain the rule').closest('details');
-    expect(answerBreakdown.open).toBe(false);
+    expect(answerBreakdown.open).toBe(true);
     expect(
       nextButton.compareDocumentPosition(answerBreakdown) & window.Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

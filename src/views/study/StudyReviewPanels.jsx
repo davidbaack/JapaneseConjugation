@@ -38,7 +38,7 @@ function ReviewDisclosure({ tone = 'stone', summary, children, hintLabel = 'More
         : 'border-stone-200 dark:border-stone-800 bg-white/70 dark:bg-stone-950/50';
 
   return (
-    <details className={`rounded-xl border ${toneClass} px-3 py-2`}>
+    <details open className={`rounded-xl border ${toneClass} px-3 py-2`}>
       <summary className="cursor-pointer list-none text-sm font-semibold text-stone-800 dark:text-stone-100">
         <span className="inline-flex items-center gap-2">
           <span>{summary}</span>
