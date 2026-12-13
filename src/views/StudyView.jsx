@@ -605,7 +605,7 @@ export default function StudyView({ mode = 'practice' }) {
   const listeningPromptSpokenKeyRef = useRef('');
   const answerComposingRef = useRef(false);
   const minimalPairSetIdRef = useRef(practicePrefs.minimalPairSetId || '');
-  const recentCardIdsRef = useRef([]);
+  const recentCardHistoryRef = useRef({ exercise: null, ids: [] });
   const sentenceEntryCacheRef = useRef(new Map());
   const sentenceEntryInFlightRef = useRef(new Map());
   const preparedNextCardRef = useRef(null);
@@ -909,11 +909,14 @@ export default function StudyView({ mode = 'practice' }) {
   const selectNextReviewCard = useCallback(
     (nextState, lastCardId, optionOverrides = {}) => {
       const lastPracticeKey = lastCardId === current?.id ? currentPracticeKey : lastCardId;
-      if (lastPracticeKey) {
-        recentCardIdsRef.current = [
-          lastPracticeKey,
-          ...recentCardIdsRef.current.filter((id) => id !== lastPracticeKey),
-        ].slice(0, REVIEW_SESSION_HISTORY_SIZE);
+      const history = recentCardHistoryRef.current;
+      if (lastPracticeKey && history.exercise !== current) {
+        // A repeated card can be a new exercise. Deferred preparation may also
+        // select more than once for the same exercise, which counts only once.
+        recentCardHistoryRef.current = {
+          exercise: current,
+          ids: [lastPracticeKey, ...history.ids].slice(0, REVIEW_SESSION_HISTORY_SIZE),
+        };
       }
       return selectNext(
         nextState,
@@ -925,12 +928,12 @@ export default function StudyView({ mode = 'practice' }) {
         {
           ...reviewSelectionOptions,
           ...optionOverrides,
-          recentCardIds: recentCardIdsRef.current,
+          recentCardIds: recentCardHistoryRef.current.ids,
         },
       );
     },
     [
-      current?.id,
+      current,
       currentPracticeKey,
       enabledTypes,
       practicePrefs,
@@ -1101,7 +1104,7 @@ export default function StudyView({ mode = 'practice' }) {
       clearPersistedCurrent();
       setSelectionStatus('Card changed to match your practice selection.');
       preparedNextCardRef.current = null;
-      recentCardIdsRef.current = [];
+      recentCardHistoryRef.current = { exercise: null, ids: [] };
       try {
         speechRecognitionRef.current?.abort?.();
       } catch {}
@@ -1944,7 +1947,7 @@ export default function StudyView({ mode = 'practice' }) {
     }
     preparedNextCardRef.current = null;
     stopSpeechRecognition();
-    recentCardIdsRef.current = [];
+    recentCardHistoryRef.current = { exercise: null, ids: [] };
     setAnswer('');
     setPhase('answering');
     setCoachRevealed(0);

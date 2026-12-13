@@ -294,6 +294,41 @@ describe('RunAnswerReveal next action', () => {
 });
 
 describe('StudyView continuous Practice startup', () => {
+  it('counts repeated card IDs across exercises, once per displayed exercise', async () => {
+    const type = 'potential';
+    const [first, second] = STARTER_VERBS;
+    const state = { ...defaultState(), enabledTypes: [type] };
+    persistStudyCard(first, type);
+    mockedApp.value = makeApp({ state, allWords: [first, second] });
+    const view = render(<StudyView />);
+    await waitForPracticeCard();
+
+    const firstCard = practiceStorage.buildFocusCard(state, first, type);
+    const secondCard = practiceStorage.buildFocusCard(state, second, type);
+    const select = vi.spyOn(practiceStorage, 'selectNext');
+    select.mockReturnValueOnce(secondCard).mockReturnValueOnce(firstCard);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Skip', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
+      await act(async () => vi.advanceTimersByTimeAsync(40));
+
+      const history = [firstCard.id, secondCard.id, firstCard.id];
+      expect(select).toHaveBeenCalledTimes(3);
+      expect(select.mock.lastCall[6].recentCardIds).toEqual(history);
+
+      mockedApp.value = { ...mockedApp.value, state: { ...state } };
+      view.rerender(<StudyView />);
+      await act(async () => vi.advanceTimersByTimeAsync(40));
+      expect(select).toHaveBeenCalledTimes(4);
+      expect(select.mock.lastCall[6].recentCardIds).toEqual(history);
+    } finally {
+      vi.useRealTimers();
+      select.mockRestore();
+    }
+  });
+
   it('opens continuous Practice for signed-in learners', async () => {
     const app = makeApp();
     mockedApp.value = app;

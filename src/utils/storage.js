@@ -2028,15 +2028,6 @@ export function selectNext(
     : null;
   const categoryScore = (item) =>
     categoryScores?.get(practiceCategoryForType(item.formType)?.id) ?? 50;
-  const weakestCategoryScore = categoryScores
-    ? [...reviewed, ...fresh].reduce(
-        (lowest, item) =>
-          retryIds.has(item.practiceKey) ? lowest : Math.min(lowest, categoryScore(item)),
-        Infinity,
-      )
-    : Infinity;
-  const inWeakestCategory = (items) =>
-    categoryScores ? items.filter((item) => categoryScore(item) === weakestCategoryScore) : items;
   const future = reviewed.filter((p) => {
     const c = state.cards[p.id];
     return c && c.nextReview > now;
@@ -2095,6 +2086,25 @@ export function selectNext(
     return others;
   };
   const vary = (items) => avoidLastForm(dropRecent(items));
+  const differentForm = (item) => item.formType !== lastTypeId;
+  const availableDifferentForm = (item) =>
+    differentForm(item) && (!retryIds.has(item.practiceKey) || !recentIds.has(item.practiceKey));
+  const atFormLimit = categoryScores && lastFormRun >= MAX_FORM_RUN;
+  const enforceFormLimit =
+    atFormLimit &&
+    (reviewed.some(availableDifferentForm) ||
+      fresh.some(availableDifferentForm) ||
+      retry.some(availableDifferentForm));
+  const withinFormLimit = (items, enforceLimit = enforceFormLimit) =>
+    enforceLimit ? items.filter(differentForm) : items;
+  const weakestCategoryCandidates = (items, preferVariety) => {
+    const available = preferVariety ? dropRecent(items) : items;
+    // At the repeat limit, the caller has already reserved different forms,
+    // including those with recently shown cards.
+    const rotated = atFormLimit ? available : avoidLastForm(available);
+    const weakest = rotated.reduce((score, item) => Math.min(score, categoryScore(item)), Infinity);
+    return rotated.filter((item) => categoryScore(item) === weakest);
+  };
   const weakestWords = (items) => {
     // Establish exact-form eligibility before word variety and the top-eight
     // word rotation; a small weak form must not lose to an older strong form.
@@ -2106,33 +2116,45 @@ export function selectNext(
   };
   // Apply variety filters only to buckets reached in priority order.
   const choose = (preferVariety) => {
-    const varied = (items) => (preferVariety ? dropRecentWords(vary(items)) : items);
-    return (
+    const withVariety = (items) => (preferVariety ? vary(items) : items);
+    const preferOtherWords = (items) => (preferVariety ? dropRecentWords(items) : items);
+    const varied = (items) => preferOtherWords(withVariety(items));
+    const priority =
       withSelectionReason(pickDueReview(varied(due), state), 'due') ||
-      withSelectionReason(pickRetryReview(varied(retry), state), 'retry') ||
-      withSelectionReason(
-        pickSkillReview(
-          weakestWords(
-            preferVariety ? vary(inWeakestCategory(readySkill)) : inWeakestCategory(readySkill),
+      withSelectionReason(pickRetryReview(varied(withinFormLimit(retry)), state), 'retry');
+    if (priority) return priority;
+
+    const categoryPool =
+      categoryScores &&
+      new Set(
+        weakestCategoryCandidates(
+          withinFormLimit([...reviewed, ...fresh]).filter(
+            (item) => !retryIds.has(item.practiceKey),
           ),
-          state,
-          options,
+          preferVariety,
         ),
+      );
+    const eligible = categoryPool
+      ? (items) => items.filter((item) => categoryPool.has(item))
+      : withVariety;
+    return (
+      withSelectionReason(
+        pickSkillReview(weakestWords(eligible(readySkill)), state, options),
         'skill',
       ) ||
       withSelectionReason(
-        pickFreshReview(varied(inWeakestCategory(fresh)), options, openBeginnerStage),
+        pickFreshReview(preferOtherWords(eligible(fresh)), options, openBeginnerStage),
         'fresh',
       ) ||
       withSelectionReason(
-        pickFutureReview(varied(inWeakestCategory(nearDue)), state, options),
+        pickFutureReview(preferOtherWords(eligible(nearDue)), state, options),
         'varied',
       ) ||
       withSelectionReason(
         pickSkillReview(
           weakestWords(
-            inWeakestCategory(
-              preferVariety ? varied([...nearDue, ...future, ...reviewed]) : reviewed,
+            preferOtherWords(
+              eligible(preferVariety ? [...nearDue, ...future, ...reviewed] : reviewed),
             ),
           ),
           state,
@@ -2145,8 +2167,19 @@ export function selectNext(
   let chosen = choose(true) || choose(false);
   // Pacing is soft when the current selection has no usable reviewed card.
   if (!chosen && !canIntroduceFresh) {
+    let freshFallback = availableFresh;
+    if (categoryScores) {
+      const eligible = withinFormLimit(
+        availableFresh,
+        atFormLimit && availableFresh.some(differentForm),
+      );
+      const preferred = weakestCategoryCandidates(eligible, true);
+      freshFallback = preferred.length
+        ? dropRecentWords(preferred)
+        : weakestCategoryCandidates(eligible, false);
+    }
     chosen = withSelectionReason(
-      pickFreshReview(availableFresh, options, openBeginnerStage),
+      pickFreshReview(freshFallback, options, openBeginnerStage),
       'fresh',
     );
   }
