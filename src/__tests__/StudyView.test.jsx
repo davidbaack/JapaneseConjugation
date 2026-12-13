@@ -2172,11 +2172,11 @@ describe('StudyView continuous Practice startup', () => {
 
     expect(within(reviewRegion).getAllByText('Not quite.').length).toBeGreaterThan(0);
     const ruleCard = within(reviewRegion).getByText('Rule to apply').closest('section');
-    const correctAnswer = within(reviewRegion).getByText('Correct Answer').closest('section');
+    const correctAnswer = within(reviewRegion).getByText('Correct answer').closest('section');
     expect(ruleCard).toBeTruthy();
     expect(correctAnswer).toBeTruthy();
     expect(
-      ruleCard.compareDocumentPosition(correctAnswer) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+      correctAnswer.compareDocumentPosition(ruleCard) & window.Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(ruleCard).getByText(/Shift the final/)).toBeTruthy();
     expect(
@@ -2472,7 +2472,7 @@ describe('StudyView continuous Practice startup', () => {
       fireEvent.keyDown(input, { key: 'Enter' });
 
       await waitFor(() => expect(screen.getAllByText('Not quite.').length).toBeGreaterThan(0));
-      expect(screen.getAllByText('Your Answer').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Your answer').length).toBeGreaterThan(0);
       expect(screen.getAllByText('\u305f').length).toBeGreaterThan(0);
       expect(screen.getAllByText('\u306a').length).toBeGreaterThan(0);
       expect(screen.getAllByText('\u3053').length).toBeGreaterThan(0);

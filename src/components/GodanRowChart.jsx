@@ -95,7 +95,7 @@ export function GodanRowChart({ highlightEnding = '', highlightRow = '' }) {
             >
               Highlighted shift:{' '}
               <span lang="ja">
-                {activeEnding} -&gt; {activeKana}
+                {activeEnding} → {activeKana}
               </span>{' '}
               ({activeRow})
             </div>
@@ -103,74 +103,78 @@ export function GodanRowChart({ highlightEnding = '', highlightRow = '' }) {
         </div>
       </div>
 
-      <div className="overflow-x-auto px-3 pb-4 pt-3">
-        <table
-          className="w-full min-w-[38rem] table-fixed border-separate border-spacing-x-2 border-spacing-y-0 text-center"
-          aria-label="Godan row map"
-        >
-          <thead>
-            <tr>
-              {ROW_COLUMNS.map((column) => {
-                const columnActive = column.id === activeRow;
-                return (
-                  <th
-                    key={column.id}
-                    scope="col"
-                    className={`rounded-xl border-2 px-2 py-2 ${column.header} ${
-                      columnActive
-                        ? 'ring-2 ring-indigo-400 ring-offset-2 dark:ring-offset-stone-900'
-                        : ''
-                    }`}
-                  >
-                    <span className="block text-2xl font-semibold leading-none" lang="ja">
-                      {column.kana}
-                    </span>
-                    <span className="mt-1 block text-xs font-semibold">{column.label}</span>
-                    <span className="mt-0.5 block text-[11px] font-normal leading-snug">
-                      {column.use}
-                    </span>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {GODAN_ROW_CHART_ENDINGS.map((ending, index) => (
-              <tr key={ending}>
+      <div className="relative">
+        <div className="overflow-x-auto px-3 pb-4 pt-3 [scrollbar-width:thin]">
+          <table
+            className="w-full min-w-[38rem] table-fixed border-separate border-spacing-x-2 border-spacing-y-0 text-center"
+            aria-label="Godan row map"
+          >
+            <thead>
+              <tr>
                 {ROW_COLUMNS.map((column) => {
-                  const kana = column.map[ending] || '';
-                  const highlighted = ending === activeEnding && column.id === activeRow;
-                  const Tag = column.id === 'u-row' ? 'th' : 'td';
+                  const columnActive = column.id === activeRow;
                   return (
-                    <Tag
-                      key={`${ending}-${column.id}`}
-                      scope={column.id === 'u-row' ? 'row' : undefined}
-                      aria-current={highlighted ? 'true' : undefined}
-                      data-testid={`godan-row-${ending}-${column.id}`}
-                      className={`h-14 border-x-2 px-2 align-middle ${cellPositionClass(index)} ${
-                        column.tone
-                      } ${
-                        highlighted
-                          ? 'relative z-10 shadow-[0_0_0_3px_rgba(99,102,241,0.45)] ring-2 ring-indigo-500'
+                    <th
+                      key={column.id}
+                      scope="col"
+                      className={`rounded-xl border-2 px-2 py-2 ${column.header} ${
+                        columnActive
+                          ? 'ring-2 ring-indigo-400 ring-offset-2 dark:ring-offset-stone-900'
                           : ''
                       }`}
                     >
-                      <span className="text-3xl font-medium leading-none" lang="ja">
-                        {kana}
+                      <span className="block text-2xl font-semibold leading-none" lang="ja">
+                        {column.kana}
                       </span>
-                      {ending === 'う' && column.id === 'a-row' && (
-                        <span className="mt-0.5 block text-[10px] font-semibold">not あ</span>
-                      )}
-                    </Tag>
+                      <span className="mt-1 block text-xs font-semibold">{column.label}</span>
+                      <span className="mt-0.5 block text-[11px] font-normal leading-snug">
+                        {column.use}
+                      </span>
+                    </th>
                   );
                 })}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {GODAN_ROW_CHART_ENDINGS.map((ending, index) => (
+                <tr key={ending}>
+                  {ROW_COLUMNS.map((column) => {
+                    const kana = column.map[ending] || '';
+                    const highlighted = ending === activeEnding && column.id === activeRow;
+                    return (
+                      <td
+                        key={`${ending}-${column.id}`}
+                        aria-current={highlighted ? 'true' : undefined}
+                        data-testid={`godan-row-${ending}-${column.id}`}
+                        className={`h-14 border-x-2 px-2 align-middle ${cellPositionClass(index)} ${
+                          column.tone
+                        } ${
+                          highlighted
+                            ? 'relative z-10 shadow-[0_0_0_3px_rgba(99,102,241,0.45)] ring-2 ring-indigo-500'
+                            : ''
+                        }`}
+                      >
+                        <span className="text-3xl font-medium leading-none" lang="ja">
+                          {kana}
+                        </span>
+                        {ending === 'う' && column.id === 'a-row' && (
+                          <span className="mt-0.5 block text-[10px] font-semibold">not あ</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-white/90 to-transparent dark:from-stone-900/90 sm:hidden"
+        />
       </div>
 
-      <div className="border-t border-stone-100 bg-white px-4 py-3 text-xs leading-relaxed text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
+      <div className="border-t border-stone-100 bg-white px-4 py-3 text-xs leading-relaxed text-stone-600 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
         Special case:{' '}
         <span className="font-semibold text-stone-800 dark:text-stone-100" lang="ja">
           う
@@ -181,7 +185,7 @@ export function GodanRowChart({ highlightEnding = '', highlightRow = '' }) {
         </span>{' '}
         before negative endings, as in{' '}
         <span className="font-semibold text-stone-800 dark:text-stone-100" lang="ja">
-          買う -&gt; 買わない
+          買う → 買わない
         </span>
         .
       </div>

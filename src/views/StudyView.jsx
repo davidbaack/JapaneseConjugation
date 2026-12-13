@@ -518,6 +518,7 @@ export default function StudyView({ mode = 'practice' }) {
     clearLearnFocus,
     openGuideForRule,
     openLabTool,
+    openToolsTab,
     hydrated,
   } = useApp();
   const transformationMode = mode === 'transform';
@@ -1332,7 +1333,7 @@ export default function StudyView({ mode = 'practice' }) {
 
   const exerciseGridClass = transformationMode
     ? ''
-    : 'grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_16rem]';
+    : 'grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]';
   const formPanel = !transformationMode && (
     <FormStrengthPanel
       rows={formStrengthRows}
@@ -1368,7 +1369,7 @@ export default function StudyView({ mode = 'practice' }) {
       : [];
     return (
       <div className={transformationMode ? 'mx-auto max-w-3xl' : 'mx-auto max-w-6xl'}>
-        <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 xl:w-full">
+        <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 lg:w-full">
           {hasSessionFilter && (
             <StudyFocusBar
               allWords={verbs}
@@ -1380,7 +1381,7 @@ export default function StudyView({ mode = 'practice' }) {
           )}
           <div key="practice-exercise" className={exerciseGridClass}>
             {formPanel}
-            <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center dark:border-stone-800 dark:bg-stone-900 xl:col-start-1 xl:row-start-1">
+            <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center dark:border-stone-800 dark:bg-stone-900 lg:col-start-1 lg:row-start-1">
               {incompatibleWord && recoveryTypes.length ? (
                 <div className="space-y-4 text-left">
                   <h2 className="font-semibold text-stone-800 dark:text-stone-100">
@@ -1448,7 +1449,8 @@ export default function StudyView({ mode = 'practice' }) {
                     from Tools.
                   </p>
                   <button
-                    onClick={() => setTab('tools')}
+                    type="button"
+                    onClick={() => (openToolsTab ? openToolsTab('words') : setTab('tools'))}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
                   >
                     Open Tools
@@ -1593,7 +1595,7 @@ export default function StudyView({ mode = 'practice' }) {
       : liveAnswerTone === 'correct'
         ? 'border-emerald-400 dark:border-emerald-700 focus:border-emerald-500 dark:focus:border-emerald-600'
         : 'border-stone-200 dark:border-stone-800 focus:border-indigo-500';
-  const answerInputClassName = `flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 ${answerInputBorderClass} rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 caret-stone-800 dark:caret-stone-100 focus:outline-none transition`;
+  const answerInputClassName = `flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 ${answerInputBorderClass} rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 caret-stone-800 dark:caret-stone-100 focus-visible:ring-2 focus-visible:ring-indigo-500/40 transition`;
   const answerFeedbackClassName =
     liveAnswerTone === 'wrong'
       ? 'text-rose-700 dark:text-rose-400'
@@ -2643,6 +2645,7 @@ export default function StudyView({ mode = 'practice' }) {
 
   function returnToReference() {
     setLookupReturn?.(referenceLaunch?.lookupReturn || null);
+    setPracticePrefs((prev) => clearBoundedReviewPrefs(prev));
     setLaunchContext(null);
     setFocusWordLock(null);
     setWordSweep(null);
@@ -2658,7 +2661,10 @@ export default function StudyView({ mode = 'practice' }) {
     });
     if (Array.isArray(next.wordListIds)) {
       next.wordListIds = next.wordListIds.filter(
-        (id) => id !== 'repair-drill' && !String(id || '').startsWith('list-review-rec-'),
+        (id) =>
+          id !== 'focus-word' &&
+          id !== 'repair-drill' &&
+          !String(id || '').startsWith('list-review-rec-'),
       );
     }
     return next;
@@ -2704,7 +2710,7 @@ export default function StudyView({ mode = 'practice' }) {
         kicker: wordSweep
           ? 'Word form sweep'
           : referenceLaunch
-            ? 'Reference drill'
+            ? 'Lookup drill'
             : 'Focused practice',
         title: focusBannerWord.dict,
         lang: 'ja',
@@ -2717,7 +2723,7 @@ export default function StudyView({ mode = 'practice' }) {
         ]
           .filter(Boolean)
           .join(' · '),
-        exitLabel: referenceLaunch ? 'Back to reference' : 'Exit focus',
+        exitLabel: referenceLaunch ? 'Back to Lookup' : 'Exit focus',
         onExit: referenceLaunch ? returnToReference : returnToOverview,
       }
     : null;
@@ -2740,8 +2746,8 @@ export default function StudyView({ mode = 'practice' }) {
       : currentOriginMeta.label;
 
   return (
-    <div className={transformationMode ? 'mx-auto max-w-3xl' : 'mx-auto max-w-6xl'}>
-      <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 xl:w-full">
+    <div className={transformationMode ? 'mx-auto max-w-4xl' : 'mx-auto max-w-6xl'}>
+      <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 lg:w-full">
         {focusBanner && (
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 px-5 py-4 dark:border-indigo-800 dark:bg-indigo-950/20">
             <div className="flex items-start justify-between gap-3">
@@ -2821,25 +2827,83 @@ export default function StudyView({ mode = 'practice' }) {
             </div>
           </div>
         )}
+        {transformationMode && (
+          <section
+            aria-label="Transform settings"
+            className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 dark:border-stone-800 dark:bg-stone-900"
+          >
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Transform
+                </h3>
+                <span className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
+                  {state.transformation?.correct || 0} right /{' '}
+                  {state.transformation?.attempted || 0}{' '}
+                  {(state.transformation?.attempted || 0) === 1 ? 'attempt' : 'attempts'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  role="group"
+                  aria-label="Answer style"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-950"
+                >
+                  <span className="px-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                    Answer
+                  </span>
+                  {ANSWER_STYLE_OPTIONS.map((option) => {
+                    const active = answerMode === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setAnswerStyle(option.id)}
+                        aria-pressed={active}
+                        className={`min-h-8 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'bg-stone-800 text-white dark:bg-indigo-600'
+                            : 'text-stone-600 hover:bg-white dark:text-stone-400 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {typedAnswerMode && !reverseDrill && (
+                  <button
+                    type="button"
+                    onClick={toggleKanaHelp}
+                    aria-pressed={liveKanaHelpEnabled}
+                    className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                      liveKanaHelpEnabled
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
+                        : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
+                    }`}
+                  >
+                    Kana help {liveKanaHelpEnabled ? 'on' : 'off'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
         {!transformationMode && (
           <section
             aria-label="Answer settings"
-            className="rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900"
+            className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 dark:border-stone-800 dark:bg-stone-900"
           >
-            <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-stone-700 dark:text-stone-200">
-              <h2>Answer settings</h2>
-              <span className="text-xs font-medium text-stone-500">
-                {ANSWER_STYLE_OPTIONS.find((option) => option.id === answerMode)?.label || 'Type'} ·
-                Kana {liveKanaHelpEnabled ? 'on' : 'off'} · Sentence {sentenceMode ? 'on' : 'off'}
-              </span>
-            </div>
-            <div className="flex flex-col gap-3 border-t border-stone-100 px-3 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-stone-800">
+            <h2 className="sr-only">Answer settings</h2>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div
                 role="group"
                 aria-label="Answer style"
                 className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-950"
               >
-                <span className="px-1.5 text-xs font-medium text-stone-600">Answer</span>
+                <span className="px-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                  Answer
+                </span>
                 {ANSWER_STYLE_OPTIONS.map((option) => {
                   const active = answerMode === option.id;
                   return (
@@ -2848,7 +2912,7 @@ export default function StudyView({ mode = 'practice' }) {
                       type="button"
                       onClick={() => setAnswerStyle(option.id)}
                       aria-pressed={active}
-                      className={`min-h-8 rounded-md px-2 py-1 text-xs font-medium transition ${
+                      className={`min-h-8 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                         active
                           ? 'bg-stone-800 text-white dark:bg-indigo-600'
                           : 'text-stone-600 hover:bg-white dark:text-stone-400 dark:hover:bg-stone-800'
@@ -2868,7 +2932,7 @@ export default function StudyView({ mode = 'practice' }) {
                     className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                       liveKanaHelpEnabled
                         ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
-                        : 'border-stone-200 text-stone-600 dark:border-stone-800 dark:text-stone-400'
+                        : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
                     }`}
                   >
                     Kana help {liveKanaHelpEnabled ? 'on' : 'off'}
@@ -2881,7 +2945,7 @@ export default function StudyView({ mode = 'practice' }) {
                   className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                     sentenceMode
                       ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
-                      : 'border-stone-200 text-stone-600 dark:border-stone-800 dark:text-stone-400'
+                      : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
                   }`}
                 >
                   Sentence {sentenceMode ? 'on' : 'off'}
@@ -2893,17 +2957,10 @@ export default function StudyView({ mode = 'practice' }) {
                   className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                     autoAdvanceCorrect
                       ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
-                      : 'border-stone-200 text-stone-600 dark:border-stone-800 dark:text-stone-400'
+                      : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
                   }`}
                 >
                   Auto next {autoAdvanceCorrect ? 'on' : 'off'}
-                </button>
-                <button
-                  type="button"
-                  onClick={removeCurrentWordFromReviews}
-                  className="min-h-9 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-stone-800 dark:text-stone-400 dark:hover:border-rose-800 dark:hover:bg-rose-950/20 dark:hover:text-rose-300"
-                >
-                  Remove this word
                 </button>
               </div>
             </div>
@@ -2916,12 +2973,12 @@ export default function StudyView({ mode = 'practice' }) {
             role={transformationMode ? undefined : 'region'}
             aria-label={transformationMode ? undefined : 'Practice exercise'}
             tabIndex={transformationMode ? undefined : -1}
-            className="min-w-0 xl:col-start-1 xl:row-start-1"
+            className="min-w-0 lg:col-start-1 lg:row-start-1"
           >
             <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
-              <div className="px-4 pb-3 pt-4 text-center max-[359px]:pt-2 sm:px-6 sm:pb-8 sm:pt-8">
-                <div className="mb-3 grid grid-cols-2 items-start gap-x-2 gap-y-1 max-[359px]:mb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0">
-                  <span className="justify-self-start rounded-full bg-white/85 px-1.5 py-0.5 text-[9px] text-stone-600 ring-1 ring-stone-200/70 dark:bg-stone-900/85 dark:text-stone-400 dark:ring-stone-700/70">
+              <div className="px-4 pb-3 pt-4 text-center max-[359px]:pt-2 sm:px-6 sm:pb-6 sm:pt-7">
+                <div className="mb-3 grid grid-cols-2 items-center gap-x-2 gap-y-1 max-[359px]:mb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0">
+                  <span className="justify-self-start rounded-full bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-stone-200/80 dark:bg-stone-950/70 dark:text-stone-400 dark:ring-stone-800">
                     Word level: {currentWordMeta.jlpt}
                   </span>
                   <span
@@ -2930,14 +2987,14 @@ export default function StudyView({ mode = 'practice' }) {
                   >
                     <span
                       title={currentSourceChipLabel}
-                      className={`block max-w-full rounded-full border px-2.5 py-1 text-[11px] font-semibold ${currentOriginMeta.chipClass} sm:max-w-[18rem]`}
+                      className={`block max-w-full rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${currentOriginMeta.chipClass} sm:max-w-[18rem]`}
                     >
                       {currentSourceChipLabel}
                     </span>
                   </span>
                   <span className="col-start-2 row-start-1 min-w-0 justify-self-end text-right sm:col-start-3">
                     {lessonMetaText && (
-                      <span className="inline-block max-w-full truncate rounded-full bg-white/85 px-1.5 py-0.5 text-[9px] text-stone-600 ring-1 ring-stone-200/70 dark:bg-stone-900/85 dark:text-stone-400 dark:ring-stone-700/70">
+                      <span className="inline-block max-w-full truncate rounded-full bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-stone-200/80 dark:bg-stone-950/70 dark:text-stone-400 dark:ring-stone-800">
                         {lessonMetaText}
                       </span>
                     )}
@@ -2997,15 +3054,28 @@ export default function StudyView({ mode = 'practice' }) {
                 ) : (
                   <div data-testid="practice-prompt">
                     {transformationMode && (
-                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                         Starting form
                       </div>
                     )}
-                    <ScriptDisplay
-                      view={promptView}
-                      className="mb-1 text-3xl font-medium text-stone-900 dark:text-stone-100 sm:mb-2 sm:text-5xl"
-                      subClassName="text-base text-stone-600"
-                    />
+                    <div className="inline-flex items-center justify-center gap-2">
+                      <ScriptDisplay
+                        view={promptView}
+                        className="mb-1 text-3xl font-medium text-stone-900 dark:text-stone-100 sm:mb-2 sm:text-5xl"
+                        subClassName="text-base text-stone-600 dark:text-stone-400"
+                      />
+                      {basePromptAudioText && (
+                        <button
+                          type="button"
+                          onClick={() => speakJapaneseLocal(basePromptAudioText, 0.85)}
+                          aria-label="Play prompt pronunciation"
+                          title="Play pronunciation"
+                          className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-stone-50 text-stone-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300"
+                        >
+                          <IconVolume className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
                 {noChangePrompt && !hidePromptText && (
@@ -3107,8 +3177,20 @@ export default function StudyView({ mode = 'practice' }) {
                     setTab={setTab}
                     openLearnForRuleRecord={openLearnForRuleRecord}
                     autoAdvanceCorrect={autoAdvanceCorrect}
+                    onSpeakAnswer={expected ? () => speakJapaneseLocal(expected, 0.9) : undefined}
                   />
                 </div>
+                {!transformationMode && (
+                  <div className="mt-4 flex items-center justify-end border-t border-stone-100 pt-2.5 dark:border-stone-800/80">
+                    <button
+                      type="button"
+                      onClick={removeCurrentWordFromReviews}
+                      className="min-h-8 rounded-lg px-2.5 py-1 text-xs font-medium text-stone-500 transition hover:bg-rose-50 hover:text-rose-700 dark:text-stone-400 dark:hover:bg-rose-950/20 dark:hover:text-rose-300"
+                    >
+                      Remove this word
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             <PracticeAnswerTip

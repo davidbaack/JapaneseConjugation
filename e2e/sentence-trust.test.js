@@ -101,7 +101,7 @@ test.describe('Reviewed Sentence practice', () => {
         })
         .isVisible()
     ) {
-      await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+      await page.getByRole('button', { name: 'Back to Lookup', exact: true }).click();
       await page.getByRole('button', { name: 'Practice this form', exact: true }).click();
     }
     await expect(panel).toContainText('子どもに');
@@ -131,7 +131,12 @@ test.describe('Reviewed Sentence practice', () => {
       }),
     ).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
-    await expect(page.getByText(/Type · Kana on · Sentence on/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Type', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByRole('button', { name: 'Kana help on', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sentence on', exact: true })).toBeVisible();
     await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('yasashiku');
     await expect(page.getByText('Correct.', { exact: true }).last()).toBeVisible();
     await expect(page.getByText('1 right / 1 attempt', { exact: true }).first()).toBeVisible();

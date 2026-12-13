@@ -159,7 +159,7 @@ test('sentence review explains copied endings and marks only the blank', async (
   await expect(review).toContainText('The sentence already includes はなす; enter 優しく here.');
   await expect(review.locator('mark').last()).toHaveText('優しく');
   await expect(panel.getByText('Not quite.', { exact: true }).last()).toBeVisible();
-  await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Lookup', exact: true }).click();
   await page.getByRole('button', { name: 'Practice this form', exact: true }).click();
   await expect(input).toBeVisible();
   await input.fill('yasashiku');
@@ -177,7 +177,7 @@ test('Lookup returns from Practice to the same exact interpretation', async ({ p
   await expect(potential).toBeVisible();
   await passive.click();
   await page.getByRole('button', { name: 'Practice this form', exact: true }).click();
-  await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to Lookup', exact: true }).click();
   await expect(search).toHaveValue('食べられる');
   await expect(passive).toHaveAttribute('aria-pressed', 'true');
   await expect(potential).toHaveAttribute('aria-pressed', 'false');

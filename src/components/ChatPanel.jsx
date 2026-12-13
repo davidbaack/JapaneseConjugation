@@ -141,12 +141,22 @@ function AssistantMessage({ content }) {
   return <div className="space-y-3">{blocks.map(renderAssistantBlock)}</div>;
 }
 
+export function buildLessonContext(lesson, prefs = DEFAULT_PREFS) {
+  const feedbackNote = feedbackNoteFor(prefs);
+  const examples = (lesson?.examples || [])
+    .slice(0, 3)
+    .map(([base, forms]) => `${base} -> ${forms}`)
+    .join('; ');
+  return `I'm studying the Japanese conjugation lesson "${lesson?.title || 'this form'}".\n\nRule summary: ${lesson?.summary || ''}\nBuild: ${lesson?.build || ''}\nVariants: ${lesson?.variants || ''}\nWatch out for: ${lesson?.watch || ''}${examples ? `\nExamples: ${examples}` : ''}\n\nGive me a clear, concise memory tip and one practical example sentence for this form, then invite my follow-up questions. ${feedbackNote}`;
+}
+
 export function ChatPanel({
   verb,
   type,
   userAnswer,
   expected = '',
   explanation = null,
+  lesson = null,
   geminiKey,
   practicePrefs = DEFAULT_PREFS,
   taskOverride = '',
@@ -158,20 +168,23 @@ export function ChatPanel({
   /* eslint-disable react-hooks/exhaustive-deps */
   const context = useMemo(
     () =>
-      mode === 'coach'
-        ? buildCoachContext(verb, type, userAnswer, practicePrefs, taskOverride)
-        : buildContext(
-            verb,
-            type,
-            userAnswer,
-            expected,
-            explanation,
-            practicePrefs,
-            taskOverride,
-            wasCorrected,
-            wasCorrect,
-          ),
+      mode === 'lesson'
+        ? buildLessonContext(lesson, practicePrefs)
+        : mode === 'coach'
+          ? buildCoachContext(verb, type, userAnswer, practicePrefs, taskOverride)
+          : buildContext(
+              verb,
+              type,
+              userAnswer,
+              expected,
+              explanation,
+              practicePrefs,
+              taskOverride,
+              wasCorrected,
+              wasCorrect,
+            ),
     [
+      lesson,
       verb,
       type,
       userAnswer,
@@ -190,9 +203,11 @@ export function ChatPanel({
       ? `${AI_SYSTEM} You are coaching a student who is still mid-answer: never reveal the full correct answer, and guide only the next single step.`
       : AI_SYSTEM;
   const reviewBorderClass =
-    reviewTone === 'emerald'
-      ? 'border-emerald-200 dark:border-emerald-900/60'
-      : 'border-rose-200 dark:border-rose-900/60';
+    mode === 'lesson'
+      ? 'border-indigo-200 dark:border-indigo-900/60'
+      : reviewTone === 'emerald'
+        ? 'border-emerald-200 dark:border-emerald-900/60'
+        : 'border-rose-200 dark:border-rose-900/60';
   /* eslint-disable react-hooks/exhaustive-deps */
   const systemText = useMemo(
     () => aiSystemFromPrefs(practicePrefs, baseSystem),
@@ -220,6 +235,8 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [stopped, setStopped] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [failedFollowUp, setFailedFollowUp] = useState('');
   const logRef = useRef(null);
   const inputRef = useRef(null);
   const requestRef = useRef(null);
@@ -233,6 +250,9 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }],
     }));
+    setLoading(true);
+    setStopped(false);
+    setFailedFollowUp('');
     callGemini(geminiMsgs, geminiKey, 600, 0.7, systemText, {
       signal: request.controller.signal,
     })
@@ -242,7 +262,9 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
         setDisplay([{ role: 'assistant', content: reply }]);
       })
       .catch((e) => {
-        if (ownsRequest()) setDisplay([{ role: 'assistant', content: `Error: ${e.message}` }]);
+        if (ownsRequest()) {
+          setDisplay([{ role: 'assistant', content: `Error: ${e.message}`, isError: true }]);
+        }
       })
       .finally(() => {
         if (ownsRequest()) {
@@ -255,28 +277,39 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
       requestRef.current?.controller.abort();
       requestRef.current = null;
     };
-  }, [context, geminiKey, systemText]);
+  }, [context, geminiKey, systemText, retryCount]);
 
   useEffect(() => {
     const log = logRef.current;
     if (!log) return;
-    log.scrollTop = log.scrollHeight;
+    const lastMessage = log.lastElementChild;
+    if (lastMessage instanceof window.HTMLElement && display.length > 0 && !loading) {
+      log.scrollTop = Math.max(0, lastMessage.offsetTop - 8);
+    } else {
+      log.scrollTop = log.scrollHeight;
+    }
   }, [display, loading]);
 
   useEffect(() => {
     if (stopped && !loading) inputRef.current?.focus();
   }, [stopped, loading]);
 
-  const REVIEW_CHIPS = ['Explain more simply', 'Give me 3 examples', 'Compare with similar forms'];
+  const REVIEW_CHIPS =
+    mode === 'lesson'
+      ? ['Give me 3 examples', 'Common mistakes to avoid', 'Compare with similar forms']
+      : ['Explain more simply', 'Give me 3 examples', 'Compare with similar forms'];
 
-  async function sendText(txt) {
+  async function sendText(txt, { replacingError = false } = {}) {
     if (!txt.trim() || loading || requestRef.current) return;
     const request = { controller: new AbortController() };
     requestRef.current = request;
     const ownsRequest = () => requestRef.current === request && !request.controller.signal.aborted;
-    const newDisplay = [...display, { role: 'user', content: txt }];
-    setDisplay(newDisplay);
+    const baseDisplay = replacingError
+      ? display.filter((item, idx) => !(idx === display.length - 1 && item.isError))
+      : [...display, { role: 'user', content: txt }];
+    setDisplay(baseDisplay);
     setStopped(false);
+    setFailedFollowUp('');
     setLoading(true);
     const newApi = [...apiHistory, { role: 'user', content: txt }];
     try {
@@ -289,17 +322,32 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
       });
       if (ownsRequest()) {
         setApiHistory([...newApi, { role: 'assistant', content: reply }]);
-        setDisplay([...newDisplay, { role: 'assistant', content: reply }]);
+        setDisplay([...baseDisplay, { role: 'assistant', content: reply }]);
       }
     } catch (e) {
-      if (ownsRequest())
-        setDisplay([...newDisplay, { role: 'assistant', content: `Error: ${e.message}` }]);
+      if (ownsRequest()) {
+        setFailedFollowUp(txt);
+        setDisplay([
+          ...baseDisplay,
+          { role: 'assistant', content: `Error: ${e.message}`, isError: true },
+        ]);
+      }
     } finally {
       if (ownsRequest()) {
         requestRef.current = null;
         setLoading(false);
       }
     }
+  }
+
+  function retryLastRequest() {
+    if (loading) return;
+    if (failedFollowUp) {
+      sendText(failedFollowUp, { replacingError: true });
+      return;
+    }
+    setDisplay([]);
+    setRetryCount((count) => count + 1);
   }
 
   async function send() {
@@ -320,12 +368,16 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
     <div
       className={`mt-3 pt-3 border-t ${mode === 'coach' ? 'border-indigo-200 dark:border-indigo-800/40' : reviewBorderClass}`}
     >
-      <div className="text-xs font-medium text-stone-500 mb-2 flex items-center gap-1.5">
+      <div className="text-xs font-medium text-stone-600 dark:text-stone-400 mb-2 flex items-center gap-1.5">
         <IconChat className="w-3.5 h-3.5" />
-        {mode === 'coach' ? 'Discuss with Gemini' : 'Chat with Gemini'}
+        {mode === 'coach'
+          ? 'Discuss with Gemini'
+          : mode === 'lesson'
+            ? 'Ask Gemini about this lesson'
+            : 'Chat with Gemini'}
       </div>
       {stopped && (
-        <p role="status" className="mt-2 text-xs text-stone-500">
+        <p role="status" className="mt-2 text-xs text-stone-600 dark:text-stone-400">
           Request stopped. Ask another question when you’re ready.
         </p>
       )}
@@ -334,40 +386,61 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
         aria-live="polite"
         aria-busy={loading}
         ref={logRef}
-        className="space-y-2 max-h-96 overflow-y-auto pb-1"
+        className="relative space-y-2 max-h-96 overflow-y-auto pb-1"
       >
         {loading && !display.length && (
-          <div className="text-sm text-stone-400 italic px-3 py-2 motion-safe:animate-pulse">
+          <div className="text-sm text-stone-600 dark:text-stone-400 italic px-3 py-2 motion-safe:animate-pulse">
             Gemini is thinking…
           </div>
         )}
-        {display.map((m, i) => (
-          <div
-            key={i}
-            className={`text-sm px-3 py-2 rounded-lg leading-relaxed break-words ${m.role === 'assistant' ? 'bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-100' : 'whitespace-pre-wrap bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-800/50 text-indigo-900 dark:text-indigo-200 ml-6 text-right'}`}
-          >
-            {m.role === 'assistant' ? <AssistantMessage content={m.content} /> : m.content}
-          </div>
-        ))}
+        {display.map((m, i) =>
+          m.isError ? (
+            <div
+              key={i}
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200"
+            >
+              <span className="break-words">{m.content}</span>
+              <button
+                type="button"
+                onClick={retryLastRequest}
+                className="min-h-8 shrink-0 rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-stone-950 dark:text-rose-200 dark:hover:bg-rose-950/50"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <div
+              key={i}
+              className={`text-sm px-3 py-2 rounded-lg leading-relaxed break-words ${m.role === 'assistant' ? 'bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-100' : 'whitespace-pre-wrap bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-800/50 text-indigo-900 dark:text-indigo-200 ml-6 text-right'}`}
+            >
+              {m.role === 'assistant' ? <AssistantMessage content={m.content} /> : m.content}
+            </div>
+          ),
+        )}
         {loading && display.length > 0 && (
-          <div className="text-sm text-stone-400 italic px-3 motion-safe:animate-pulse">
+          <div className="text-sm text-stone-600 dark:text-stone-400 italic px-3 motion-safe:animate-pulse">
             Gemini is thinking…
           </div>
         )}
       </div>
-      {mode === 'review' && display.length > 0 && !loading && (
-        <div className="flex flex-wrap gap-1.5 mt-2">
-          {REVIEW_CHIPS.map((chip) => (
-            <button
-              key={chip}
-              onClick={() => sendText(chip)}
-              className="px-2.5 py-1 text-xs rounded-full border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition"
-            >
-              {chip}
-            </button>
-          ))}
-        </div>
-      )}
+      {(mode === 'review' || mode === 'lesson') &&
+        display.length > 0 &&
+        !display[display.length - 1]?.isError &&
+        !loading && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {REVIEW_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => sendText(chip)}
+                className="min-h-8 px-3 py-1 text-xs rounded-full border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        )}
       <div className="flex gap-2 mt-2">
         <input
           ref={inputRef}
@@ -386,20 +459,22 @@ function ChatConversation({ context, systemText, geminiKey, mode, reviewBorderCl
           autoComplete="off"
           autoCorrect="off"
           spellCheck="false"
-          className="flex-1 px-3 py-1.5 text-sm border border-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+          className="flex-1 min-h-9 px-3 py-1.5 text-sm border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 disabled:opacity-50"
         />
         {loading ? (
           <button
+            type="button"
             onClick={cancelSend}
-            className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 dark:bg-stone-700 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-200 rounded-lg text-sm font-medium"
+            className="min-h-9 px-3 py-1.5 bg-stone-200 hover:bg-stone-300 dark:bg-stone-700 dark:hover:bg-stone-600 text-stone-700 dark:text-stone-200 rounded-lg text-sm font-medium"
           >
             Cancel
           </button>
         ) : (
           <button
+            type="button"
             onClick={send}
             disabled={!input.trim()}
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-sm font-medium"
+            className="min-h-9 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-sm font-medium"
           >
             Send
           </button>

@@ -4,7 +4,9 @@ import { AxeBuilder } from '@axe-core/playwright';
 const SURFACES = [
   { tab: 'Practice', anchor: 'Form strength' },
   { tab: 'Guide', anchor: 'Build the conjugation step by step.' },
+  { tab: 'Stats', anchor: 'Lifetime strength by topic' },
   { tab: 'Learn', anchor: 'Conjugation formation guide' },
+  { tab: 'Drills', anchor: 'Pick a drill and start.' },
   { tab: 'Tools', anchor: 'Lookup, check, word lists, and word management.' },
   { tab: 'Settings', anchor: 'Display & audio' },
 ];
@@ -118,6 +120,32 @@ test.describe('Serious and critical accessibility checks', () => {
     await expect(page.getByLabel('Conjugated form')).toBeVisible();
 
     await expectNoSeriousViolations(page, 'Check tool input', '#check-conjugation-input');
+  });
+
+  test('Tools sub-tabs and Settings data panel pass axe in both themes', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+
+    for (const dark of [false, true]) {
+      await page.evaluate((enabled) => document.body.classList.toggle('theme-dark', enabled), dark);
+      const mode = dark ? 'dark' : 'light';
+
+      await page.locator('nav').getByRole('tab', { name: 'Tools', exact: true }).click();
+      for (const tool of ['Lookup', 'Check', 'Words', 'Lists', 'Custom words']) {
+        await page.getByRole('tab', { name: tool, exact: true }).click();
+        await expectNoSeriousViolations(page, `Tools / ${tool} / ${mode}`);
+      }
+
+      await page.locator('nav').getByRole('tab', { name: 'Settings', exact: true }).click();
+      const dataSummary = page.getByText('Data & account');
+      const details = dataSummary.locator('xpath=ancestor::details[1]');
+      if (!(await details.getAttribute('open'))) {
+        await dataSummary.click();
+      }
+      await expect(page.getByText('Backup & restore')).toBeVisible();
+      await expectNoSeriousViolations(page, `Settings / ${mode}`);
+    }
   });
 
   test('authentication dialog when cloud sync is configured', async ({ page }) => {

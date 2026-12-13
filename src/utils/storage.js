@@ -2347,51 +2347,54 @@ export function referenceProgressFor(state, item, typeId) {
   const card = (state.cards || {})[ruleId];
   const level = getCardLevel(card);
   const levelInfo = SRS_LEVELS[level] || SRS_LEVELS[0];
-  const reviews = (card?.correct || 0) + (card?.incorrect || 0);
+  const correct = card?.correct || 0;
+  const incorrect = card?.incorrect || 0;
+  const reviews = correct + incorrect;
   if (!card || reviews === 0) {
     return {
       ruleId,
       level,
       status: 'new',
       label: 'New',
-      tone: 'bg-stone-100 text-stone-600 border-stone-200',
+      tone: 'bg-stone-100 text-stone-700 border-stone-200 dark:bg-stone-800 dark:text-stone-300 dark:border-stone-700',
       levelInfo,
       reviews,
       detail: 'Not practiced yet',
     };
   }
-  if (card.nextReview <= Date.now()) {
-    return {
-      ruleId,
-      level,
-      status: 'due',
-      label: 'Due',
-      tone: 'bg-amber-50 text-amber-700 border-amber-200',
-      levelInfo,
-      reviews,
-      detail: `${reviews} review${reviews === 1 ? '' : 's'} · ready to review`,
-    };
-  }
+  const detail = `${correct}/${reviews} right`;
   if (level >= 4) {
     return {
       ruleId,
       level,
       status: 'mastered',
-      label: 'Mastered',
-      tone: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      label: 'Strong',
+      tone: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/35 dark:text-emerald-300 dark:border-emerald-800',
       levelInfo,
       reviews,
-      detail: `${levelInfo.name} · next in ${fmtInterval(Math.max(0, (card.nextReview - Date.now()) / DAY))}`,
+      detail,
+    };
+  }
+  if (incorrect > 0 && correct / reviews < 0.65) {
+    return {
+      ruleId,
+      level,
+      status: 'needs-practice',
+      label: 'Needs practice',
+      tone: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/35 dark:text-amber-300 dark:border-amber-800',
+      levelInfo,
+      reviews,
+      detail,
     };
   }
   return {
     ruleId,
     level,
     status: 'learning',
-    label: levelInfo.name,
-    tone: `${levelInfo.bg} ${levelInfo.text} ${levelInfo.border}`,
+    label: 'Building',
+    tone: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/35 dark:text-indigo-300 dark:border-indigo-800',
     levelInfo,
     reviews,
-    detail: `${reviews} review${reviews === 1 ? '' : 's'} · next in ${fmtInterval(Math.max(0, (card.nextReview - Date.now()) / DAY))}`,
+    detail,
   };
 }

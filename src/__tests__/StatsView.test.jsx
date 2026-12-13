@@ -63,8 +63,11 @@ describe('StatsDashboard', () => {
     const onPracticeTopic = vi.fn();
     render(<StatsDashboard state={state} onPracticeTopic={onPracticeTopic} />);
 
-    const recommendation = screen.getByRole('button', { name: 'Practice Volitional' });
-    expect(within(recommendation).getByText(/recent misses/)).toBeTruthy();
+    const recommendationCard = screen.getByRole('region', { name: 'Recommended next step' });
+    const recommendation = within(recommendationCard).getByRole('button', {
+      name: 'Practice Volitional',
+    });
+    expect(within(recommendationCard).getByText(/recent misses/)).toBeTruthy();
     expect(screen.getByText('Revisit a recent miss')).toBeTruthy();
     expect(screen.queryByText('Worth another look')).toBeNull();
     fireEvent.click(recommendation);
@@ -98,11 +101,14 @@ describe('StatsDashboard', () => {
     const onPracticeTopic = vi.fn();
     render(<StatsDashboard state={state} onPracticeTopic={onPracticeTopic} />);
 
-    const recommendation = screen.getByRole('button', { name: 'Practice Adjective Connectors' });
+    const recommendationCard = screen.getByRole('region', { name: 'Recommended next step' });
+    const recommendation = within(recommendationCard).getByRole('button', {
+      name: 'Practice Adjective Connectors',
+    });
     expect(
-      within(recommendation).getByText(/only Practice topic with at least 3 attempts/),
+      within(recommendationCard).getByText(/only Practice topic with at least 3 attempts/),
     ).toBeTruthy();
-    expect(within(recommendation).getByText(/80% right across 5 attempts/)).toBeTruthy();
+    expect(within(recommendationCard).getByText(/80% right across 5 attempts/)).toBeTruthy();
     expect(screen.getByText('80% right · 5 attempts')).toBeTruthy();
     expect(screen.queryByText(/lowest-accuracy Practice topic/)).toBeNull();
     fireEvent.click(recommendation);
@@ -118,8 +124,11 @@ describe('StatsDashboard', () => {
     const onPracticeTopic = vi.fn();
     render(<StatsDashboard state={state} onPracticeTopic={onPracticeTopic} />);
 
-    const recommendation = screen.getByRole('button', { name: 'Practice Adjective Connectors' });
-    expect(within(recommendation).getByText(/lowest-accuracy Practice topic/)).toBeTruthy();
+    const recommendationCard = screen.getByRole('region', { name: 'Recommended next step' });
+    const recommendation = within(recommendationCard).getByRole('button', {
+      name: 'Practice Adjective Connectors',
+    });
+    expect(within(recommendationCard).getByText(/lowest-accuracy Practice topic/)).toBeTruthy();
     fireEvent.click(recommendation);
     expect(onPracticeTopic).toHaveBeenCalledWith('adjective-connectors');
   });

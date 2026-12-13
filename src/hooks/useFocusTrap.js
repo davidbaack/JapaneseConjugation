@@ -48,7 +48,10 @@ export function useFocusTrap({ isOpen, onClose, returnFocusRef }) {
       /** @type {HTMLElement[]} */
       const focusable = [];
       dialog.querySelectorAll(FOCUSABLE_SELECTOR).forEach((el) => {
-        if (el instanceof window.HTMLElement && el.offsetParent !== null) {
+        if (
+          el instanceof window.HTMLElement &&
+          (el.offsetParent !== null || window.getComputedStyle(el).position === 'fixed')
+        ) {
           focusable.push(el);
         }
       });
@@ -78,18 +81,19 @@ export function useFocusTrap({ isOpen, onClose, returnFocusRef }) {
       }
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === dialog || !dialog.contains(active))) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && (active === last || !dialog.contains(active))) {
         e.preventDefault();
         first.focus();
       }
     };
 
-    dialog.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      dialog.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown);
       if (previouslyFocused instanceof window.HTMLElement) {
         previouslyFocused.focus();
       }

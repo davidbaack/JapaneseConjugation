@@ -2,6 +2,7 @@ export const PRACTICE_CATEGORIES = [
   {
     id: 'core-forms',
     label: 'Verb basics',
+    summary: 'Plain & polite tense',
     typeIds: [
       'plain-present',
       'plain-past',
@@ -16,6 +17,7 @@ export const PRACTICE_CATEGORIES = [
   {
     id: 'te-form',
     label: 'Te-form & requests',
+    summary: '〜て · 〜ている · requests',
     typeIds: [
       'te-form',
       'negative-te-connective',
@@ -25,15 +27,22 @@ export const PRACTICE_CATEGORIES = [
       'negative-request',
     ],
   },
-  { id: 'potential', label: 'Potential', typeIds: ['potential'] },
+  {
+    id: 'potential',
+    label: 'Potential',
+    summary: 'Can do',
+    typeIds: ['potential'],
+  },
   {
     id: 'wants-intentions',
     label: 'Desire & volitional',
+    summary: '〜たい · let’s do',
     typeIds: ['desiderative', 'desiderative-negative', 'volitional', 'polite-volitional'],
   },
   {
     id: 'conditionals',
     label: 'Conditionals',
+    summary: '〜たら · 〜ば',
     typeIds: [
       'conditional-tara',
       'negative-conditional-tara',
@@ -44,21 +53,25 @@ export const PRACTICE_CATEGORIES = [
   {
     id: 'commands-prohibitions',
     label: 'Commands & prohibitions',
+    summary: 'Imperative · 〜なさい · 〜な',
     typeIds: ['imperative', 'command-nasai', 'prohibition'],
   },
   {
     id: 'passive-causative',
     label: 'Passive & causative',
+    summary: 'Passive · make/let',
     typeIds: ['passive', 'causative', 'causative-passive'],
   },
   {
     id: 'connecting-forms',
     label: 'Connecting forms',
+    summary: '〜たり · 〜ながら',
     typeIds: ['connecting-tari', 'connecting-nagara'],
   },
   {
     id: 'adjectives',
     label: 'Adjectives',
+    summary: 'い & な forms',
     typeIds: [
       'adj-plain-past',
       'adj-plain-negative',

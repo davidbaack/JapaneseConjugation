@@ -13,9 +13,8 @@ export function useTablist(ids, value, onChange) {
   const onKeyDown = (e) => {
     const idx = ids.indexOf(value);
     let next = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = ids[(idx + 1) % ids.length];
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
-      next = ids[(idx - 1 + ids.length) % ids.length];
+    if (e.key === 'ArrowRight') next = ids[(idx + 1) % ids.length];
+    else if (e.key === 'ArrowLeft') next = ids[(idx - 1 + ids.length) % ids.length];
     else if (e.key === 'Home') next = ids[0];
     else if (e.key === 'End') next = ids[ids.length - 1];
     if (next == null) return;
@@ -42,7 +41,6 @@ export function useTablist(ids, value, onChange) {
     role: 'tabpanel',
     id: `${id}-panel`,
     'aria-labelledby': `${id}-tab`,
-    tabIndex: 0,
   });
 
   return { tabProps, panelProps };

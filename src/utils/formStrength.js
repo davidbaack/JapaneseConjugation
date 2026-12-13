@@ -136,7 +136,7 @@ export function buildFormStrengthRows(state = {}, typeIds = undefined) {
 
 export function buildCategoryStrengthRows(formRows) {
   const byType = new Map(formRows.map((row) => [row.typeId, row]));
-  return PRACTICE_CATEGORIES.map(({ id, label, typeIds }) => {
+  return PRACTICE_CATEGORIES.map(({ id, label, summary = '', typeIds }) => {
     let totalScore = 0;
     let attempted = 0;
     for (const typeId of typeIds) {
@@ -147,6 +147,8 @@ export function buildCategoryStrengthRows(formRows) {
     return {
       categoryId: id,
       label,
+      summary,
+      formCount: typeIds.length,
       score: Math.round(totalScore / typeIds.length),
       attempted,
       statusLabel: strengthStatus(attempted),

@@ -82,8 +82,9 @@ test('Stats places a recent-miss action above the chart before any topic qualifi
     ]),
   );
   await page.locator('nav').getByRole('tab', { name: 'Stats', exact: true }).click();
-  const action = page.getByRole('button', { name: 'Practice Volitional', exact: true });
-  await expect(action).toContainText('recent misses');
+  const card = page.getByRole('region', { name: 'Recommended next step', exact: true });
+  const action = card.getByRole('button', { name: 'Practice Volitional', exact: true });
+  await expect(card).toContainText('recent misses');
   const actionBox = await action.boundingBox();
   const chartBox = await page.getByText('Accuracy over the last 14 days').boundingBox();
   if (!actionBox || !chartBox)
@@ -103,9 +104,12 @@ test('Stats explains the single eligible 80 percent topic recommendation', async
     ),
   );
   await page.locator('nav').getByRole('tab', { name: 'Stats', exact: true }).click();
-  const action = page.getByRole('button', { name: 'Practice Adjective Connectors', exact: true });
-  await expect(action).toContainText('80% right across 5 attempts');
-  await expect(action).toContainText('only Practice topic with at least 3 attempts');
+  const card = page.getByRole('region', { name: 'Recommended next step', exact: true });
+  await expect(
+    card.getByRole('button', { name: 'Practice Adjective Connectors', exact: true }),
+  ).toBeVisible();
+  await expect(card).toContainText('80% right across 5 attempts');
+  await expect(card).toContainText('only Practice topic with at least 3 attempts');
 });
 
 test('Ending Lab and Groups qualify sparse results and retain their answer counts', async ({

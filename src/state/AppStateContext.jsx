@@ -142,6 +142,7 @@ function useAppController() {
   const [learnFocus, setLearnFocus] = useState(null);
   const [guideFocus, setGuideFocus] = useState(null);
   const [labFocus, setLabFocus] = useState(null);
+  const [toolsFocus, setToolsFocus] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const authReturnFocusRef = useRef(/** @type {HTMLElement | null} */ (null));
   const [syncStatus, setSyncStatus] = useState({ kind: 'idle', message: '', at: null });
@@ -1300,6 +1301,11 @@ function useAppController() {
     setTab('drills');
   }
   const clearLabFocus = () => setLabFocus(null);
+  function openToolsTab(tool, options = {}) {
+    setToolsFocus(tool ? { tool, ...options } : null);
+    setTab('tools');
+  }
+  const clearToolsFocus = () => setToolsFocus(null);
   const showAuth = () => {
     authReturnFocusRef.current =
       document.activeElement instanceof window.HTMLElement ? document.activeElement : null;
@@ -1375,6 +1381,9 @@ function useAppController() {
     labFocus,
     openLabTool,
     clearLabFocus,
+    toolsFocus,
+    openToolsTab,
+    clearToolsFocus,
     addReviewRecommendation,
     startReviewRecommendation,
     showAuthModal,

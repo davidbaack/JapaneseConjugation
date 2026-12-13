@@ -4,8 +4,10 @@ import {
   IconBook,
   IconChat,
   IconCheck,
+  IconChevronDown,
   IconList,
   IconSpark,
+  IconVolume,
   IconX,
 } from '../../components/Icons.jsx';
 import ScriptDisplay, { ScriptDisplayParts } from '../../components/ScriptDisplay.jsx';
@@ -29,7 +31,13 @@ import { accuracyForTotals, evidenceLabelForTotals } from '../../utils/practiceS
 import { sentenceBlankFeedback } from '../../utils/sentencePrompt.js';
 import { resolveDisplayScripts } from '../../utils/practicePrefs.js';
 
-function ReviewDisclosure({ tone = 'stone', summary, children, hintLabel = 'More' }) {
+function ReviewDisclosure({
+  tone = 'stone',
+  summary,
+  children,
+  hintLabel = 'More',
+  defaultOpen = true,
+}) {
   const toneClass =
     tone === 'rose'
       ? 'border-rose-200 dark:border-rose-900/60 bg-white/70 dark:bg-stone-950/50'
@@ -38,8 +46,8 @@ function ReviewDisclosure({ tone = 'stone', summary, children, hintLabel = 'More
         : 'border-stone-200 dark:border-stone-800 bg-white/70 dark:bg-stone-950/50';
 
   return (
-    <details open className={`rounded-xl border ${toneClass} px-3 py-2`}>
-      <summary className="cursor-pointer list-none text-sm font-semibold text-stone-800 dark:text-stone-100">
+    <details open={defaultOpen} className={`group rounded-xl border ${toneClass} px-3 py-2`}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-stone-800 dark:text-stone-100 [&::-webkit-details-marker]:hidden">
         <span className="inline-flex items-center gap-2">
           <span>{summary}</span>
           {hintLabel && (
@@ -48,6 +56,7 @@ function ReviewDisclosure({ tone = 'stone', summary, children, hintLabel = 'More
             </span>
           )}
         </span>
+        <IconChevronDown className="h-4 w-4 shrink-0 text-stone-500 transition-transform group-open:rotate-180 dark:text-stone-400" />
       </summary>
       <div className="mt-3 space-y-2.5">{children}</div>
     </details>
@@ -71,13 +80,14 @@ function ReviewChatSection({ tone = 'stone', chatOpen, onOpen, children }) {
   return (
     <section className={`rounded-xl border ${toneClass} px-3 py-2`}>
       <div className="text-sm font-semibold text-stone-800 dark:text-stone-100">
-        3. Follow-up chat with AI
+        Follow-up chat with AI
       </div>
       {!chatOpen ? (
         <button
+          type="button"
           onClick={onOpen}
           aria-expanded={chatOpen}
-          className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-sm transition ${buttonClass}`}
+          className={`mt-3 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-sm transition ${buttonClass}`}
         >
           <IconChat className="h-4 w-4" /> Chat about this
         </button>
@@ -390,6 +400,7 @@ function RunAnswerReveal({
   onOpenGuide,
   onOpenLab,
   onTryAnother,
+  onSpeakAnswer = undefined,
   actionButtonRef = null,
   autoAdvanceHint = null,
   preferTryAnother = false,
@@ -485,11 +496,12 @@ function RunAnswerReveal({
     : record.wasCorrected
       ? 'bg-amber-50 dark:bg-amber-950/10 border border-amber-200 dark:border-amber-900/50'
       : 'bg-rose-50 dark:bg-rose-950/10 border border-rose-200 dark:border-rose-900/50';
+  const stickyTone = record.correct ? 'emerald' : record.wasCorrected ? 'amber' : 'rose';
   const missedAnswerLabel = record.reviewChoiceLabel
     ? 'You chose'
     : record.revealedMiss
       ? "You chose: I don't know"
-      : 'Your Answer';
+      : 'Your answer';
   const missedAnswerValue = record.reviewChoiceLabel
     ? record.reviewChoiceLabel
     : record.revealedMiss
@@ -546,7 +558,6 @@ function RunAnswerReveal({
             submittedAnswer={reviewSubmittedAnswer}
             prefs={prefs}
           />
-          {!record.correct && <PromotedRuleCard debug={promotedRuleDebug} />}
 
           {record.correct ? (
             <>
@@ -574,16 +585,31 @@ function RunAnswerReveal({
                   </div>
                 </div>
               )}
-              <ScriptDisplay
-                view={expectedView}
-                word={record.word}
-                type={record.practicedType}
-                colorHighlight={prefs.colorCodeConjugations !== false}
-                className="mt-2 text-xl text-emerald-900 dark:text-emerald-100"
-                subClassName="mt-1 text-xs text-stone-600"
-              />
-              <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
-                {targetEnglish}
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div>
+                  <ScriptDisplay
+                    view={expectedView}
+                    word={record.word}
+                    type={record.practicedType}
+                    colorHighlight={prefs.colorCodeConjugations !== false}
+                    className="text-xl text-emerald-900 dark:text-emerald-100"
+                    subClassName="mt-1 text-xs text-stone-600 dark:text-stone-400"
+                  />
+                  <div className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
+                    {targetEnglish}
+                  </div>
+                </div>
+                {onSpeakAnswer && (
+                  <button
+                    type="button"
+                    onClick={onSpeakAnswer}
+                    aria-label="Play answer pronunciation"
+                    title="Play pronunciation"
+                    className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-white/80 text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-stone-900/80 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                  >
+                    <IconVolume className="h-4 w-4" />
+                  </button>
+                )}
               </div>
               {autoAdvanceHint && (
                 <div className="mt-2 inline-flex items-center gap-2 rounded-lg bg-emerald-100/80 px-3 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
@@ -600,13 +626,26 @@ function RunAnswerReveal({
           ) : (
             <>
               {reviewKanaCells.length > 0 ? (
-                <div className="mt-4 grid gap-3">
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <section className="rounded-xl border border-emerald-300/70 bg-emerald-50/85 p-3 shadow-sm dark:border-emerald-700/60 dark:bg-emerald-950/30">
-                    <div className="text-[11px] font-semibold uppercase text-emerald-800 dark:text-emerald-200">
-                      Correct Answer
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[11px] font-semibold uppercase text-emerald-800 dark:text-emerald-200">
+                        Correct answer
+                      </div>
+                      {onSpeakAnswer && (
+                        <button
+                          type="button"
+                          onClick={onSpeakAnswer}
+                          aria-label="Play answer pronunciation"
+                          title="Play pronunciation"
+                          className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-white/80 text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-stone-900/80 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+                        >
+                          <IconVolume className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                     {correctKanaCells.length > 0 && (
-                      <div className="mt-3 rounded-lg bg-white/75 p-2 ring-1 ring-inset ring-emerald-200/80 dark:bg-stone-950/35 dark:ring-emerald-800/60">
+                      <div className="mt-2 rounded-lg bg-white/75 p-2 ring-1 ring-inset ring-emerald-200/80 dark:bg-stone-950/35 dark:ring-emerald-800/60">
                         <div
                           className="flex flex-wrap justify-start gap-1.5 sm:justify-center"
                           lang="ja"
@@ -675,19 +714,60 @@ function RunAnswerReveal({
                   </section>
                 </div>
               ) : (
-                <div className="mt-1 text-xs text-rose-700">
-                  {record.reviewChoiceLabel
-                    ? `You chose: ${record.reviewChoiceLabel}`
-                    : record.revealedMiss
-                      ? "You chose: I don't know"
-                      : 'Your answer:'}{' '}
-                  {!record.revealedMiss && !record.reviewChoiceLabel && (
-                    <span lang="ja" className="font-semibold">
-                      {record.reverseDrill
-                        ? reviewSubmittedDisplay || '(empty)'
-                        : toHiragana(record.submittedAnswer) || reviewSubmittedDisplay || '(empty)'}
-                    </span>
-                  )}
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                        Correct answer
+                      </div>
+                      {onSpeakAnswer && (
+                        <button
+                          type="button"
+                          onClick={onSpeakAnswer}
+                          aria-label="Play answer pronunciation"
+                          title="Play pronunciation"
+                          className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-white/80 text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-stone-900/80 dark:text-emerald-300"
+                        >
+                          <IconVolume className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      className="mt-1 break-words text-lg font-semibold text-emerald-900 dark:text-emerald-100"
+                      lang="ja"
+                    >
+                      {record.expected}
+                    </div>
+                    <div className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                      {targetEnglish}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 dark:border-rose-900/60 dark:bg-rose-950/20">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                      {missedComparisonLabel}
+                    </div>
+                    <div
+                      className="mt-1 break-words text-lg font-semibold text-rose-900 dark:text-rose-100"
+                      lang={record.reviewChoiceLabel || record.revealedMiss ? undefined : 'ja'}
+                    >
+                      {missedComparisonValue}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {missedExplanation && (
+                <div className="mt-3 rounded-lg bg-white/75 px-3 py-2 text-sm leading-relaxed text-stone-700 dark:bg-stone-900/70 dark:text-stone-300">
+                  <span className="font-semibold text-stone-900 dark:text-stone-100">
+                    {missedExplanation.title}:{' '}
+                  </span>
+                  {missedExplanation.body}
+                </div>
+              )}
+              <PromotedRuleCard debug={promotedRuleDebug} />
+              {!promotedRuleDebug && explanation?.rule && (
+                <div className="mt-3 rounded-lg bg-white/75 px-3 py-2 text-sm leading-relaxed text-stone-700 dark:bg-stone-900/70 dark:text-stone-300">
+                  <span className="font-semibold text-stone-900 dark:text-stone-100">Rule: </span>
+                  {explanation.rule}
                 </div>
               )}
             </>
@@ -741,6 +821,7 @@ function RunAnswerReveal({
 
       {onTryAnother && (
         <StickyAction
+          tone={stickyTone}
           pad="-mx-3 px-3 sm:mx-0 sm:px-0"
           className="mt-1 sm:static sm:z-auto sm:mt-4 sm:bg-none sm:pt-0 sm:pb-0"
         >
@@ -752,7 +833,7 @@ function RunAnswerReveal({
             className="group inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-stone-800 bg-stone-800 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-700 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:border-stone-200 dark:bg-stone-200 dark:text-stone-900 dark:hover:bg-stone-100"
           >
             <span className="inline-flex items-center gap-2">
-              <IconArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              <IconArrowRight className="h-4 w-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
               <span aria-hidden="true">Next card</span>
             </span>
           </button>
@@ -760,7 +841,12 @@ function RunAnswerReveal({
       )}
       {record.correct && explanation && (
         <div className="mt-4 space-y-2.5 border-t border-emerald-200 pt-4 text-left dark:border-emerald-900/50">
-          <ReviewDisclosure tone="emerald" summary="Explain the rule" hintLabel="">
+          <ReviewDisclosure
+            tone="emerald"
+            summary="Explain the rule"
+            hintLabel=""
+            defaultOpen={!autoAdvanceHint}
+          >
             <ConjugationBreakdown
               word={record.word}
               type={record.practicedType}
@@ -792,51 +878,6 @@ function RunAnswerReveal({
 
       {!record.correct && explanation && (
         <div className="mt-4 space-y-2.5 border-t border-rose-200 pt-4 text-left dark:border-rose-900/50">
-          {reviewKanaCells.length === 0 && (
-            <>
-              <div className="text-xs font-medium uppercase tracking-wider text-rose-700 dark:text-rose-400">
-                Compare your answer
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                    Correct answer
-                  </div>
-                  <div
-                    className="mt-1 break-words text-base font-semibold text-emerald-900 dark:text-emerald-100"
-                    lang="ja"
-                  >
-                    {record.expected}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 dark:border-rose-900/60 dark:bg-rose-950/20">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-300">
-                    {missedComparisonLabel}
-                  </div>
-                  <div
-                    className="mt-1 break-words text-base font-semibold text-rose-900 dark:text-rose-100"
-                    lang={record.reviewChoiceLabel || record.revealedMiss ? undefined : 'ja'}
-                  >
-                    {missedComparisonValue}
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-          {!promotedRuleDebug && explanation.rule && (
-            <div className="rounded-lg bg-white/70 px-3 py-2 text-sm leading-relaxed text-stone-700 dark:bg-stone-900/70 dark:text-stone-300">
-              <span className="font-semibold text-stone-900 dark:text-stone-100">Rule: </span>
-              {explanation.rule}
-            </div>
-          )}
-          {missedExplanation && (
-            <div className="rounded-lg bg-white/70 px-3 py-2 text-sm leading-relaxed text-stone-700 dark:bg-stone-900/70 dark:text-stone-300">
-              <span className="font-semibold text-stone-900 dark:text-stone-100">
-                {missedExplanation.title}:{' '}
-              </span>
-              {missedExplanation.body}
-            </div>
-          )}
           <ReviewDisclosure tone="rose" summary="Explain the rule" hintLabel="">
             {!minimalPairFeedback && (
               <div className="text-sm leading-relaxed text-stone-700 dark:text-stone-300">

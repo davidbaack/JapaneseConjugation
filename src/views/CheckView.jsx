@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
-import { IconCheck, IconX, IconVolume } from '../components/Icons.jsx';
+import { IconCheck, IconChevronDown, IconX, IconVolume } from '../components/Icons.jsx';
 import ScriptDisplay from '../components/ScriptDisplay.jsx';
 import { ConjugationBreakdown } from '../components/ConjugationBreakdown.jsx';
 import StickyAction from '../components/StickyAction.jsx';
@@ -69,6 +69,7 @@ function WordExtras({ word, type, showForms, onToggleForms, onPracticeWord }) {
     <div className="mt-3 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button
+          type="button"
           onClick={onToggleForms}
           aria-expanded={showForms}
           className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -77,6 +78,7 @@ function WordExtras({ word, type, showForms, onToggleForms, onPracticeWord }) {
         </button>
         {onPracticeWord && (
           <button
+            type="button"
             onClick={() => onPracticeWord(word, type)}
             className="text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
           >
@@ -127,7 +129,7 @@ function sameMatch(left, right) {
   );
 }
 
-function CandidateMatchRows({ matches, practicePrefs, onSpeak }) {
+function CandidateMatchRows({ matches, practicePrefs, onSpeak, onPracticeWord }) {
   return (
     <ul className="divide-y divide-stone-200 dark:divide-stone-800">
       {matches.map((match) => {
@@ -151,10 +153,10 @@ function CandidateMatchRows({ matches, practicePrefs, onSpeak }) {
                   <span className="font-semibold text-stone-900 dark:text-stone-100" lang="ja">
                     {match.word.dict}
                   </span>
-                  <span className="text-sm text-stone-500 dark:text-stone-400" lang="ja">
+                  <span className="text-sm text-stone-600 dark:text-stone-400" lang="ja">
                     （{match.word.reading}）
                   </span>
-                  <span className="text-sm text-stone-500 dark:text-stone-400">
+                  <span className="text-sm text-stone-600 dark:text-stone-400">
                     {match.word.meaning}
                   </span>
                 </div>
@@ -162,18 +164,20 @@ function CandidateMatchRows({ matches, practicePrefs, onSpeak }) {
                   <span className="font-medium text-stone-800 dark:text-stone-200">
                     {info.label}
                   </span>
-                  <span className="text-stone-400">{englishForForm(match.word, match.type)}</span>
+                  <span className="text-stone-600 dark:text-stone-400">
+                    {englishForForm(match.word, match.type)}
+                  </span>
                 </div>
                 {!correct && match.diff?.summary && (
-                  <div className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                  <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                     {match.diff.summary}.
                   </div>
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2 sm:justify-end">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
                 <div className="text-left sm:text-right">
-                  <div className="text-[11px] uppercase tracking-wide text-stone-400">
+                  <div className="text-[11px] uppercase tracking-wide text-stone-600 dark:text-stone-400">
                     {correct ? 'Entered form' : LOOKUP_COMPARISON_LABELS.expected}
                   </div>
                   <ScriptDisplay
@@ -181,18 +185,27 @@ function CandidateMatchRows({ matches, practicePrefs, onSpeak }) {
                     word={match.word}
                     type={match.type}
                     className="text-base text-stone-900 dark:text-stone-100"
-                    subClassName="text-[11px] text-stone-500 dark:text-stone-400 leading-tight"
+                    subClassName="text-[11px] text-stone-600 dark:text-stone-400 leading-tight"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => onSpeak(match.kana)}
-                  className="shrink-0 rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-indigo-600 dark:hover:bg-stone-800 dark:hover:text-indigo-400"
+                  className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-stone-500 transition hover:bg-stone-100 hover:text-indigo-600 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-indigo-400"
                   title="Play audio"
                   aria-label={`Play ${correct ? 'correct' : 'suggested'} match`}
                 >
                   <IconVolume className="h-4 w-4" />
                 </button>
+                {onPracticeWord && (
+                  <button
+                    type="button"
+                    onClick={() => onPracticeWord(match.word, match.type)}
+                    className="min-h-9 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/50 transition"
+                  >
+                    {practiceCategoryForType(match.type) ? 'Practice' : 'Guide'}
+                  </button>
+                )}
               </div>
             </div>
           </li>
@@ -202,38 +215,55 @@ function CandidateMatchRows({ matches, practicePrefs, onSpeak }) {
   );
 }
 
-function RightMatchList({ matches, practicePrefs, onSpeak }) {
+function RightMatchList({ matches, practicePrefs, onSpeak, onPracticeWord }) {
   if (matches.length === 0) return null;
 
   return (
     <section className="mt-4 overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-3 py-2 dark:border-stone-800 dark:bg-stone-950/70">
-        <div className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+        <div className="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400">
           Other right answers
         </div>
-        <div className="text-xs text-stone-400">
+        <div className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
           {matches.length} {matches.length === 1 ? 'match' : 'matches'}
         </div>
       </div>
-      <CandidateMatchRows matches={matches} practicePrefs={practicePrefs} onSpeak={onSpeak} />
+      <CandidateMatchRows
+        matches={matches}
+        practicePrefs={practicePrefs}
+        onSpeak={onSpeak}
+        onPracticeWord={onPracticeWord}
+      />
     </section>
   );
 }
 
-function CandidateMatchList({ matches, practicePrefs, onSpeak, heading = 'Other close matches' }) {
+function CandidateMatchList({
+  matches,
+  practicePrefs,
+  onSpeak,
+  onPracticeWord,
+  heading = 'Other close matches',
+}) {
   if (matches.length === 0) return null;
 
   return (
-    <details className="mt-4 overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
+    <details className="group mt-4 overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-3 py-2 dark:border-stone-800 dark:bg-stone-950/70 [&::-webkit-details-marker]:hidden">
-        <div className="text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+        <div className="text-xs font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-400">
           {heading}
         </div>
-        <div className="text-xs text-stone-400">
+        <div className="inline-flex items-center gap-1.5 text-xs tabular-nums text-stone-600 dark:text-stone-400">
           {matches.length} {matches.length === 1 ? 'match' : 'matches'}
+          <IconChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
         </div>
       </summary>
-      <CandidateMatchRows matches={matches} practicePrefs={practicePrefs} onSpeak={onSpeak} />
+      <CandidateMatchRows
+        matches={matches}
+        practicePrefs={practicePrefs}
+        onSpeak={onSpeak}
+        onPracticeWord={onPracticeWord}
+      />
     </details>
   );
 }
@@ -242,7 +272,7 @@ function explanationLine(value) {
   return typeof value === 'string' ? value : '';
 }
 
-export default function CheckView() {
+export default function CheckView({ initialQuery = '', onOpenTool } = {}) {
   const {
     setTab,
     allWords: verbs,
@@ -250,7 +280,7 @@ export default function CheckView() {
     activeGeminiKey: geminiKey,
     practiceWord: onPracticeWord,
   } = useApp();
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => (initialQuery ? toKanaInputValue(initialQuery) : ''));
   const [result, setResult] = useState(null);
   const [history, setHistory] = useState(loadHistory);
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -308,6 +338,15 @@ export default function CheckView() {
 
   const handleCheck = useCallback(() => runCheck(input), [runCheck, input]);
 
+  useEffect(() => {
+    if (initialQuery && allWords.length) {
+      setInput(toKanaInputValue(initialQuery));
+      runCheck(initialQuery);
+    }
+    // Only auto-run when a handoff query arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
+
   const handleExample = useCallback(
     (ex) => {
       setInput(toKanaInputValue(ex));
@@ -331,21 +370,23 @@ export default function CheckView() {
     return (
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-12 text-center">
         <p className="text-stone-600 dark:text-stone-300 mb-2">No words available</p>
-        <p className="text-xs text-stone-400 dark:text-stone-500 mb-4">
-          Add or enable words in Tools.
+        <p className="text-xs text-stone-600 dark:text-stone-400 mb-4">
+          Add custom words to check their conjugations.
         </p>
-        <div className="flex justify-center gap-3">
+        <div className="flex flex-wrap justify-center gap-3">
           <button
-            onClick={() => setTab('tools')}
+            type="button"
+            onClick={() => (onOpenTool ? onOpenTool('dictionary') : setTab('tools'))}
             className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
           >
-            Go to Tools
+            Add custom words
           </button>
           <button
-            onClick={() => setTab('settings')}
+            type="button"
+            onClick={() => setTab('practice')}
             className="px-4 py-2 border border-stone-300 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 text-sm rounded-lg transition"
           >
-            Settings
+            Open Practice
           </button>
         </div>
       </div>
@@ -431,7 +472,7 @@ export default function CheckView() {
                 }
               }}
               placeholder="e.g. tabeta, たべた, 食べた…"
-              className="flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 border-stone-200 dark:border-stone-800 rounded-xl bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 focus:border-indigo-500 focus:outline-none transition"
+              className="flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 border-stone-200 dark:border-stone-800 rounded-xl bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none transition"
               lang="ja"
               autoComplete="off"
               autoCapitalize="none"
@@ -445,6 +486,7 @@ export default function CheckView() {
             <>
               <StickyAction pad="-mx-4 px-4 sm:-mx-6 sm:px-6" className="mt-4">
                 <button
+                  type="button"
                   onClick={handleCheck}
                   disabled={!input.trim()}
                   className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-medium shadow-lg transition"
@@ -453,13 +495,14 @@ export default function CheckView() {
                 </button>
               </StickyAction>
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-stone-400">Try:</span>
+                <span className="text-xs text-stone-600 dark:text-stone-400">Try:</span>
                 {EXAMPLES.map((ex) => (
                   <button
                     key={ex}
+                    type="button"
                     onClick={() => handleExample(ex)}
-                    className="px-2.5 py-1 rounded-full border border-stone-200 dark:border-stone-800 text-sm text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition"
-                    lang="ja"
+                    className="px-2.5 py-1 rounded-full border border-stone-200 dark:border-stone-800 text-sm text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition"
+                    lang={/^[a-z]+$/i.test(ex) ? undefined : 'ja'}
                   >
                     {ex}
                   </button>
@@ -471,14 +514,26 @@ export default function CheckView() {
           {/* Recent checks — re-run any of the last few without re-typing. */}
           {history.length > 0 && (
             <div className="mt-5 pt-4 border-t border-stone-100 dark:border-stone-800">
-              <div className="text-[11px] uppercase tracking-wider text-stone-400 mb-2">Recent</div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-wider text-stone-600 dark:text-stone-400">
+                  Recent
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setHistory([])}
+                  className="text-xs text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200"
+                >
+                  Clear
+                </button>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {history.map((h) => (
                   <button
                     key={h.input}
+                    type="button"
                     onClick={() => handleExample(h.input)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-stone-200 dark:border-stone-800 text-sm text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition"
-                    lang="ja"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-stone-200 dark:border-stone-800 text-sm text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition"
+                    lang={/^[a-z\s]+$/i.test(h.input) ? undefined : 'ja'}
                     title="Check again"
                   >
                     <span
@@ -529,10 +584,10 @@ export default function CheckView() {
                 >
                   {exactForms[0].word.dict}
                 </div>
-                <div className="text-sm text-stone-500 dark:text-stone-400 mt-1" lang="ja">
-                  {exactForms[0].word.reading} — {exactForms[0].word.meaning}
+                <div className="text-sm text-stone-600 dark:text-stone-400 mt-1">
+                  <span lang="ja">{exactForms[0].word.reading}</span> — {exactForms[0].word.meaning}
                 </div>
-                <div className="text-xs text-stone-400 mt-1">
+                <div className="text-xs text-stone-600 dark:text-stone-400 mt-1">
                   {GROUP_NAMES?.[exactForms[0].word.group] || exactForms[0].word.group}
                   {' · '}
                   {getWordMeta(exactForms[0].word).jlpt}
@@ -555,7 +610,7 @@ export default function CheckView() {
                   <button
                     type="button"
                     onClick={() => speak(exactForms[0].kana)}
-                    className="shrink-0 p-1.5 rounded-lg text-stone-400 hover:text-indigo-600 hover:bg-stone-100 dark:hover:text-indigo-400 dark:hover:bg-stone-800 transition"
+                    className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:text-indigo-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:text-indigo-400 dark:hover:bg-stone-800 transition"
                     title="Play audio"
                     aria-label="Play audio"
                   >
@@ -590,6 +645,7 @@ export default function CheckView() {
                   matches={rightMatchRows}
                   practicePrefs={practicePrefs}
                   onSpeak={speak}
+                  onPracticeWord={onPracticeWord}
                 />
               )}
 
@@ -598,6 +654,7 @@ export default function CheckView() {
                   matches={wrongMatchRows}
                   practicePrefs={practicePrefs}
                   onSpeak={speak}
+                  onPracticeWord={onPracticeWord}
                 />
               )}
 
@@ -605,6 +662,7 @@ export default function CheckView() {
               {headForm && (
                 <div className="mt-4">
                   <button
+                    type="button"
                     onClick={() => setShowBreakdown((v) => !v)}
                     aria-expanded={showBreakdown}
                     className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -684,13 +742,15 @@ export default function CheckView() {
               )}
               <div className="mt-4 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-950 p-4">
                 <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-stone-400">{LOOKUP_COMPARISON_LABELS.submitted}</span>
+                  <span className="text-stone-600 dark:text-stone-400">
+                    {LOOKUP_COMPARISON_LABELS.submitted}
+                  </span>
                   <span className="font-medium text-rose-600 dark:text-rose-400" lang="ja">
                     {result.normalized}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3 text-sm mt-2">
-                  <span className="text-stone-400">
+                  <span className="text-stone-600 dark:text-stone-400">
                     {highConfidenceIntent ? 'Correct answer' : LOOKUP_COMPARISON_LABELS.expected}
                   </span>
                   <span className="flex items-center gap-1.5">
@@ -703,7 +763,7 @@ export default function CheckView() {
                     <button
                       type="button"
                       onClick={() => speak(result.near[0].kana)}
-                      className="shrink-0 p-1 rounded-lg text-stone-400 hover:text-indigo-600 hover:bg-stone-100 dark:hover:text-indigo-400 dark:hover:bg-stone-800 transition"
+                      className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:text-indigo-600 hover:bg-stone-100 dark:text-stone-400 dark:hover:text-indigo-400 dark:hover:bg-stone-800 transition"
                       title="Play audio"
                       aria-label="Play audio"
                     >
@@ -711,7 +771,7 @@ export default function CheckView() {
                     </button>
                   </span>
                 </div>
-                <div className="mt-3 pt-3 border-t border-stone-200 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400">
+                <div className="mt-3 pt-3 border-t border-stone-200 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400">
                   {result.near[0].diff.summary}.
                 </div>
               </div>
@@ -721,6 +781,7 @@ export default function CheckView() {
                   matches={rightMatchRows}
                   practicePrefs={practicePrefs}
                   onSpeak={speak}
+                  onPracticeWord={onPracticeWord}
                 />
               )}
 
@@ -729,6 +790,7 @@ export default function CheckView() {
                   matches={wrongMatchRows}
                   practicePrefs={practicePrefs}
                   onSpeak={speak}
+                  onPracticeWord={onPracticeWord}
                   heading="Other possible forms"
                 />
               )}
@@ -737,19 +799,20 @@ export default function CheckView() {
               {!highConfidenceIntent && (
                 <p className="mt-4 text-sm text-stone-700 dark:text-stone-200">
                   {nearRule}
-                  <span className="text-stone-400">
+                  <span className="text-stone-600 dark:text-stone-400">
                     {' '}
                     ({englishForForm(result.near[0].word, result.near[0].type)})
                   </span>
                 </p>
               )}
               {nearDerivation && nearDerivation !== result.near[0].kana && (
-                <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{nearDerivation}</p>
+                <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">{nearDerivation}</p>
               )}
 
               {headForm && (
                 <div className="mt-3">
                   <button
+                    type="button"
                     onClick={() => setShowBreakdown((v) => !v)}
                     aria-expanded={showBreakdown}
                     className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
@@ -790,7 +853,7 @@ export default function CheckView() {
 
           {result.status === 'none' && (
             <div>
-              <div className="flex items-center gap-2 text-stone-500 dark:text-stone-400 font-semibold mb-3">
+              <div className="flex items-center gap-2 text-stone-600 dark:text-stone-300 font-semibold mb-3">
                 <IconX className="w-5 h-5" />
                 Couldn't identify that
               </div>
@@ -806,16 +869,35 @@ export default function CheckView() {
                   far from the real form to match — give it another look.
                 </li>
                 <li>
-                  <span className="font-medium">Word not loaded?</span> Check only knows the{' '}
-                  {allWords.length} words in your active set. If this word isn't one of them, add it
-                  in Tools.
+                  <span className="font-medium">Word not loaded?</span> Check searches the{' '}
+                  {allWords.length} words in your loaded dictionary. If this word isn't one of them,
+                  add it in Custom words.
                 </li>
               </ul>
+              {onOpenTool && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenTool('lookup', { query: result.normalized || input })}
+                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/50 transition"
+                  >
+                    Try Lookup →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTool('dictionary')}
+                    className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-200 dark:hover:bg-stone-800 transition"
+                  >
+                    Add in Custom words →
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           <StickyAction pad="-mx-5 px-5 sm:-mx-6 sm:px-6" className="mt-5">
             <button
+              type="button"
               onClick={handleNext}
               className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white rounded-xl font-medium shadow-lg transition"
             >

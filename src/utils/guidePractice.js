@@ -509,7 +509,7 @@ export function applyGuideAttemptToState(state, card, result, options = {}) {
       typeId: card.typeId,
       correct: result.correct,
       responseMs,
-      mode: result.assisted ? 'self-check' : 'input',
+      mode: 'input',
       at: gradedAt,
       word: card.word.dict,
       source: 'guide',
@@ -517,7 +517,7 @@ export function applyGuideAttemptToState(state, card, result, options = {}) {
     readiness: recordReadinessAttempt(state.readiness, rid, {
       correct: result.correct,
       responseMs,
-      answerMode: result.assisted ? 'self-check' : 'input',
+      answerMode: 'input',
       now: gradedAt,
       eventId,
     }),

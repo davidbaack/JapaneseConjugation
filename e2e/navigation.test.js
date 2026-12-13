@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 
 const TABS = [
   { id: 'practice', label: 'Practice' },
+  { id: 'guide', label: 'Guide' },
   { id: 'stats', label: 'Stats' },
   { id: 'learn', label: 'Learn' },
   { id: 'drills', label: 'Drills' },
@@ -11,6 +12,7 @@ const TABS = [
 
 const VIEW_ANCHORS = {
   practice: () => 'Form strength',
+  guide: () => /Build the conjugation step by step/,
   stats: () => /See what is getting easier/,
   learn: () => /Conjugation formation guide/,
   drills: () => /Pick a drill and start/,
@@ -68,6 +70,38 @@ test.describe('Tab navigation', () => {
     await expect(answer).toBeInViewport();
     await expect(page.getByRole('button', { name: /Start workout|Continue workout/ })).toHaveCount(
       0,
+    );
+  });
+
+  test('desktop navigation shell width stays stable across tabs', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await gotoFreshApp(page);
+
+    const nav = page.locator('nav');
+    const practiceBox = await nav.boundingBox();
+    expect(practiceBox).not.toBeNull();
+    if (!practiceBox) throw new Error('Expected navigation bounding box');
+
+    for (const label of ['Guide', 'Stats', 'Learn', 'Drills', 'Tools', 'Settings', 'Practice']) {
+      await nav.getByRole('tab', { name: label, exact: true }).click();
+      const box = await nav.boundingBox();
+      expect(box).not.toBeNull();
+      if (!box) throw new Error(`Expected navigation bounding box on ${label}`);
+      expect(Math.abs(box.width - practiceBox.width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(box.x - practiceBox.x)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test('settings stays free of horizontal overflow at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await gotoFreshApp(page);
+
+    await page.locator('nav').getByRole('tab', { name: 'Settings', exact: true }).click();
+    await expect(page.getByText('Display scripts')).toBeVisible();
+    await page.getByText('Data & account').click();
+    await expect(page.getByText('Backup & restore')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
     );
   });
 

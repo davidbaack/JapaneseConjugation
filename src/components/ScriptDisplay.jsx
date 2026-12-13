@@ -87,7 +87,7 @@ export default function ScriptDisplay({
                 text={mainParts.change}
                 ruby={rubyParts.change}
                 className="text-amber-700 dark:text-amber-400 font-semibold"
-                rtClassName="text-amber-500 dark:text-amber-400 font-medium text-[10px]"
+                rtClassName="text-amber-700 dark:text-amber-400 font-medium text-[10px]"
               />
             ) : (
               <span className="text-amber-700 dark:text-amber-400 font-semibold">
@@ -100,7 +100,7 @@ export default function ScriptDisplay({
                 text={mainParts.suffix}
                 ruby={rubyParts.suffix}
                 className="text-emerald-700 dark:text-emerald-400 font-semibold"
-                rtClassName="text-emerald-500 dark:text-emerald-400 font-medium text-[10px]"
+                rtClassName="text-emerald-700 dark:text-emerald-400 font-medium text-[10px]"
               />
             ) : (
               <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
