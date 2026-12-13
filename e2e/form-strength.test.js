@@ -123,14 +123,20 @@ test('category controls recover Practice when no eligible cards remain', async (
   await expect(basics).toBeChecked();
 });
 
-test('desktop meters stay beside the exercise and expose accessible values', async ({ page }) => {
+async function expectCenteredAnswerAboveFormStrength(page) {
+  const exercise = await page.getByRole('region', { name: 'Practice exercise' }).boundingBox();
+  const panel = await page.getByRole('complementary', { name: 'Form strength' }).boundingBox();
+  const input = await page.getByPlaceholder('Type romaji or kana...').boundingBox();
+  const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth);
+  if (!exercise || !panel || !input) throw new Error('Practice layout boxes are missing');
+  expect(panel.y).toBeGreaterThan(exercise.y + exercise.height);
+  expect(input.x + input.width / 2).toBeCloseTo(viewportWidth / 2, 0);
+}
+
+test('desktop practice centers the answer above the accessible form meters', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await seedPractice(page);
-  const panel = page.getByRole('complementary', { name: 'Form strength' });
-  const panelBox = await panel.boundingBox();
-  const inputBox = await page.getByPlaceholder('Type romaji or kana...').boundingBox();
-  if (!panelBox || !inputBox) throw new Error('The panel and answer field must have layout boxes');
-  expect(panelBox.x).toBeGreaterThan(inputBox.x + inputBox.width);
+  await expectCenteredAnswerAboveFormStrength(page);
   const axe = await new AxeBuilder({ page }).include('aside[aria-label="Form strength"]').analyze();
   expect(axe.violations).toEqual([]);
   await page.screenshot({ path: 'tmp/form-strength-desktop.png', fullPage: true });
@@ -154,11 +160,8 @@ test('the 320px form list scrolls vertically and keeps answer actions reachable'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+  await expectCenteredAnswerAboveFormStrength(page);
   const input = page.getByPlaceholder('Type romaji or kana...');
-  const panelBox = await panel.boundingBox();
-  const inputBox = await input.boundingBox();
-  if (!panelBox || !inputBox) throw new Error('The panel and answer field must have layout boxes');
-  expect(panelBox.y + panelBox.height).toBeLessThan(inputBox.y);
   await input.scrollIntoViewIfNeeded();
   await input.focus();
   await page.getByRole('button', { name: 'Hint', exact: true }).scrollIntoViewIfNeeded();

@@ -211,6 +211,14 @@ export function AnswerInputPanel({
     !reverseDrill &&
     !minimalPairSetForCurrent;
   const answerLabel = fillOnlyBlank ? 'Fill only the blank' : 'Answer';
+  const inlineKanaButton = !transformationMode && !reverseDrill;
+  const answerRowClass = inlineKanaButton
+    ? 'relative flex items-center'
+    : 'flex items-center gap-2';
+  const answerFieldClass = inlineKanaButton
+    ? `${answerInputClassName} px-14 max-[359px]:placeholder:text-sm`
+    : `${answerInputClassName} px-4`;
+  const kanaButtonPositionClass = inlineKanaButton ? 'absolute end-1' : 'shrink-0';
 
   function handleAnswerKeyDown(event) {
     const { isComposing, keyCode } = event.nativeEvent;
@@ -651,7 +659,7 @@ export function AnswerInputPanel({
           >
             {answerLabel}
           </label>
-          <div className="flex items-center gap-2">
+          <div className={answerRowClass}>
             <input
               ref={inputRef}
               id={answerInputId}
@@ -672,7 +680,7 @@ export function AnswerInputPanel({
               }
               onKeyDown={handleAnswerKeyDown}
               placeholder={reverseDrill ? 'Type dictionary form...' : 'Type romaji or kana...'}
-              className={answerInputClassName}
+              className={answerFieldClass}
               lang="ja"
               autoComplete="off"
               autoCapitalize="none"
@@ -687,7 +695,7 @@ export function AnswerInputPanel({
                 disabled={coachRevealed >= expectedKanaCount || phase !== 'answering'}
                 aria-label="Reveal next kana"
                 title="Reveal next kana"
-                className="shrink-0 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200 bg-white text-indigo-600 transition hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-900 dark:bg-stone-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                className={`${kanaButtonPositionClass} inline-flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200 bg-white text-indigo-600 transition hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-900 dark:bg-stone-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40`}
               >
                 <IconSpark className="w-4 h-4" />
               </button>
@@ -747,7 +755,7 @@ export function AnswerInputPanel({
             >
               {answerLabel}
             </label>
-            <div className="flex items-center gap-2">
+            <div className={answerRowClass}>
               <input
                 ref={inputRef}
                 id={answerInputId}
@@ -768,7 +776,7 @@ export function AnswerInputPanel({
                 }
                 onKeyDown={handleAnswerKeyDown}
                 placeholder={reverseDrill ? 'Type dictionary form...' : 'Type romaji or kana...'}
-                className={answerInputClassName}
+                className={answerFieldClass}
                 lang="ja"
                 autoComplete="off"
                 autoCapitalize="none"
@@ -783,7 +791,7 @@ export function AnswerInputPanel({
                   disabled={coachRevealed >= expectedKanaCount || phase !== 'answering'}
                   aria-label="Reveal next kana"
                   title="Reveal next kana (counts as assisted)"
-                  className="shrink-0 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200 bg-white text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-900 dark:bg-stone-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                  className={`${kanaButtonPositionClass} inline-flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200 bg-white text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-900 dark:bg-stone-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40`}
                 >
                   <IconSpark className="w-4 h-4" />
                 </button>

@@ -381,14 +381,14 @@ describe('StudyView continuous Practice startup', () => {
     expect(app.setTab).not.toHaveBeenCalled();
   });
 
-  it('keeps the compact selection controls before the active card in DOM order', async () => {
+  it('places the active card before the form strength controls in DOM order', async () => {
     mockedApp.value = makeApp();
 
     render(<StudyView />);
 
     const answerInput = await waitForPracticeCard();
     const selector = screen.getByRole('complementary', { name: 'Form strength' });
-    expectElementBefore(selector, answerInput);
+    expectElementBefore(answerInput, selector);
   });
 
   it('surfaces answer style and kana help controls beside the topic selector', async () => {

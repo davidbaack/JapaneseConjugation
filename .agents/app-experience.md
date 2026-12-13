@@ -51,9 +51,9 @@ confirms the new direction, update this document in the same change.
 - Practice has no run, workout, daily-goal, completion, or temporary-focus
   framing. The learner chooses what they want to practice and answers
   continuously.
-- Practice leads with the active exercise and includes an always-visible
-  Form strength list beside it on desktop. On narrow screens, a short,
-  vertically scrollable list sits above the exercise.
+- Practice leads with the active exercise. The exercise and its typed answer
+  field are horizontally centered, with the vertically scrollable Form strength
+  list below the exercise on all screen sizes.
 - Practice keeps the word, target form, and answer together without a generic
   beginner-help disclosure. Foundational definitions and examples live in Learn;
   Hint and Guide provide help with the current exercise.
