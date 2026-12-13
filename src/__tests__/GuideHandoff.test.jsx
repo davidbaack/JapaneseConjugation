@@ -72,7 +72,7 @@ describe('Practice miss to focused Guide handoff', () => {
 
     const missComparison = screen.getByLabelText('Practice miss comparison');
     expect(within(missComparison).getByText('\u306d\u307e\u3059')).toBeTruthy();
-    expect(within(missComparison).getByText('\u5bdd\u306a\u3044')).toBeTruthy();
+    expect(within(missComparison).queryByText('\u5bdd\u306a\u3044')).toBeNull();
 
     function expectDictionaryPrompt() {
       const promptCard = screen.getByText('Prompt').parentElement;
@@ -97,9 +97,12 @@ describe('Practice miss to focused Guide handoff', () => {
     expect(screen.queryByRole('button', { name: 'Submit guide card' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Finish card' }));
     expect(screen.getByLabelText('Card 1 of 8')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Next card' }));
+    expect(within(missComparison).getByText('\u5bdd\u306a\u3044')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Next word (same form)' }));
 
     expect(screen.getByLabelText('Card 2 of 8')).toBeTruthy();
-    expectDictionaryPrompt();
+    const promptCard = screen.getByText('Prompt').parentElement;
+    expect(within(promptCard).getByText(/Dictionary Form/)).toBeTruthy();
+    expect(within(promptCard).getByText('Make: Plain Negative')).toBeTruthy();
   }, 15000);
 });

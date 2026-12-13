@@ -1,4 +1,5 @@
 import { ALL_CARD_TYPES } from '../data/conjugationTypes.js';
+import { PRACTICE_CATEGORIES } from '../data/practiceTaxonomy.js';
 
 const TYPE_IDS = new Set(ALL_CARD_TYPES.map((type) => type.id));
 const RECENT_LIMIT = 30;
@@ -7,6 +8,12 @@ const ANSWER_WEIGHT = 0.2;
 function count(value) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
+}
+
+function strengthStatus(attempted) {
+  if (attempted === 0) return 'New';
+  if (attempted === 1) return 'First attempt';
+  return attempted === 2 ? 'Early estimate' : 'Strength';
 }
 
 function addCounts(totals, typeId, correct, incorrect) {
@@ -121,15 +128,30 @@ export function buildFormStrengthRows(state = {}, typeIds = undefined) {
       attempted,
       correct,
       incorrect,
-      statusLabel:
-        attempted === 0
-          ? 'New'
-          : attempted === 1
-            ? 'First attempt'
-            : attempted === 2
-              ? 'Early estimate'
-              : 'Strength',
+      statusLabel: strengthStatus(attempted),
       latestAttempt: latest ? { id: latest.id, at: latest.at, correct: latest.correct } : null,
+    };
+  });
+}
+
+export function buildCategoryStrengthRows(formRows) {
+  const byType = new Map(formRows.map((row) => [row.typeId, row]));
+  return PRACTICE_CATEGORIES.map(({ id, label, summary = '', typeIds }) => {
+    let totalScore = 0;
+    let attempted = 0;
+    for (const typeId of typeIds) {
+      const row = byType.get(typeId);
+      totalScore += row?.score ?? 50;
+      attempted += row?.attempted ?? 0;
+    }
+    return {
+      categoryId: id,
+      label,
+      summary,
+      formCount: typeIds.length,
+      score: Math.round(totalScore / typeIds.length),
+      attempted,
+      statusLabel: strengthStatus(attempted),
     };
   });
 }

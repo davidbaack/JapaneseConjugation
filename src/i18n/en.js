@@ -17,8 +17,8 @@ export default {
   'nav.tools': 'Tools',
   'nav.settings': 'Settings',
 
-  'header.today': '{count}/{goal} today',
-  'header.goalStreak': '{days} day goal streak',
+  'progress.attempts': '{correct} right / {attempted} attempts',
+  'progress.topics': '{count} of {total} topics',
 
   'sync.syncing': 'syncing',
   'sync.error': 'sync error',

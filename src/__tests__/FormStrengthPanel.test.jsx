@@ -1,83 +1,83 @@
 // @vitest-environment jsdom
-import React from 'react';
+import React, { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import FormStrengthPanel from '../views/study/FormStrengthPanel.jsx';
+import { buildCategoryStrengthRows, buildFormStrengthRows } from '../utils/formStrength.js';
+import {
+  defaultPracticeSelection,
+  togglePracticeCategorySelection,
+} from '../utils/practiceSelection.js';
 
 afterEach(cleanup);
 
-const rows = [
-  { typeId: 'plain-past', label: 'Plain Past', score: 50, attempted: 0, statusLabel: 'New' },
-  {
-    typeId: 'plain-negative',
-    label: 'Plain Negative',
-    score: 32,
-    attempted: 1,
-    statusLabel: 'First attempt',
-  },
-  { typeId: 'te-form', label: 'Te-form', score: 61, attempted: 2, statusLabel: 'Early estimate' },
-];
-
-function metric(element, name, value, writable = false) {
-  Object.defineProperty(element, name, { configurable: true, value, writable });
+const rows = buildCategoryStrengthRows(buildFormStrengthRows());
+function Chooser() {
+  const [selection, setSelection] = useState(defaultPracticeSelection);
+  return (
+    <FormStrengthPanel
+      rows={rows}
+      selection={selection}
+      onToggleCategory={(id) =>
+        setSelection((current) => togglePracticeCategorySelection(current, id))
+      }
+    />
+  );
 }
 
-describe('FormStrengthPanel', () => {
-  it('names every active exact-form meter and labels sparse evidence honestly', () => {
-    render(<FormStrengthPanel rows={rows} currentTypeId="plain-negative" />);
+describe('Form strength categories', () => {
+  it('shows a meter and checkbox for each of the nine categories', () => {
+    render(<Chooser />);
+    expect(screen.getAllByRole('meter')).toHaveLength(9);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(9);
+    expect(screen.getAllByRole('checkbox', { checked: true })).toEqual([
+      screen.getByRole('checkbox', { name: 'Verb basics' }),
+    ]);
     expect(
-      screen.getAllByRole('meter').map((meter) => meter.getAttribute('aria-valuenow')),
-    ).toEqual(['50', '32', '61']);
-    expect(
-      screen.getByRole('meter', { name: 'Plain Past' }).getAttribute('aria-valuetext'),
-    ).toContain('New');
-    expect(screen.getByRole('meter', { name: 'Te-form' }).getAttribute('aria-valuetext')).toContain(
-      'Early estimate',
-    );
-    expect(screen.getByText('Now').closest('[data-form-type]').getAttribute('data-form-type')).toBe(
-      'plain-negative',
-    );
-    expect(screen.getByRole('status').textContent).toBe('');
+      screen.getByRole('meter', { name: 'Connecting forms' }).getAttribute('aria-valuetext'),
+    ).toBe('50 out of 100, New');
   });
 
-  it('shows the graded delta without reordering meters or moving the rail', () => {
-    const { rerender } = render(<FormStrengthPanel rows={rows} currentTypeId="plain-negative" />);
-    const rail = screen.getByRole('group', { name: 'Active form strength' });
-    metric(rail, 'scrollLeft', 72, true);
+  it('keeps the final category selected', () => {
+    render(<Chooser />);
+    const basics = screen.getByRole('checkbox', { name: 'Verb basics' });
+    const potential = screen.getByRole('checkbox', { name: 'Potential' });
+    fireEvent.click(potential);
+    fireEvent.click(basics);
+    expect(basics.checked).toBe(false);
+    fireEvent.click(potential);
+    expect(potential.checked).toBe(true);
+    expect(screen.getByText('1 selected')).toBeTruthy();
+  });
+
+  it('announces a category strength change and keeps meter order and scroll position', () => {
+    const { rerender } = render(<FormStrengthPanel rows={rows} currentCategoryId="potential" />);
+    const list = screen.getByRole('group', { name: 'Practice categories' });
+    list.scrollTop = 72;
     const updated = rows.map((row) =>
-      row.typeId === 'plain-negative' ? { ...row, score: 48.2, attempted: 2 } : row,
+      row.categoryId === 'potential'
+        ? { ...row, score: 68, attempted: 1, statusLabel: 'First attempt' }
+        : row,
     );
     rerender(
       <FormStrengthPanel
         rows={updated}
-        currentTypeId="plain-negative"
-        feedback={{ typeId: 'plain-negative', beforeScore: 32, afterScore: 48.2 }}
+        currentCategoryId="potential"
+        feedback={{ categoryId: 'potential', beforeScore: 50, afterScore: 68 }}
       />,
     );
-    expect(rail.scrollLeft).toBe(72);
-    expect(screen.getByText('+16.2')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe(
-      'Plain Negative strength increased to 48 out of 100.',
+    expect(list.scrollTop).toBe(72);
+    expect(
+      screen.getByText('Now').closest('[data-practice-category]').dataset.practiceCategory,
+    ).toBe('potential');
+    expect(screen.getByText('+18')).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Strength update' }).textContent).toBe(
+      'Potential strength increased to 68 out of 100.',
     );
     expect(
-      [...rail.querySelectorAll('[data-form-type]')].map((item) => item.dataset.formType),
-    ).toEqual(rows.map((row) => row.typeId));
-  });
-
-  it('reveals the next current meter and shows boundary cues for overflow', () => {
-    const { rerender } = render(<FormStrengthPanel rows={rows} currentTypeId="plain-past" />);
-    const rail = screen.getByRole('group', { name: 'Active form strength' });
-    metric(rail, 'clientWidth', 180);
-    metric(rail, 'scrollWidth', 500);
-    metric(rail, 'scrollLeft', 0, true);
-    const last = rail.querySelector('[data-form-type="te-form"]');
-    metric(last, 'offsetLeft', 340);
-    metric(last, 'offsetWidth', 160);
-    fireEvent.scroll(rail);
-    expect(screen.getByTestId('form-strength-cue-right')).toBeTruthy();
-    rerender(<FormStrengthPanel rows={rows} currentTypeId="te-form" />);
-    expect(rail.scrollLeft).toBe(320);
-    expect(screen.getByTestId('form-strength-cue-left')).toBeTruthy();
-    expect(screen.queryByTestId('form-strength-cue-right')).toBeNull();
+      [...list.querySelectorAll('[data-practice-category]')].map(
+        (row) => row.dataset.practiceCategory,
+      ),
+    ).toEqual(rows.map((row) => row.categoryId));
   });
 });

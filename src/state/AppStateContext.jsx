@@ -66,11 +66,13 @@ import {
   upsertReviewRecommendationState,
 } from '../utils/reviewScope.js';
 import {
-  effectiveTypeIdsForPracticeSelection,
   practiceSelectionForTopic,
   practiceSelectionForTypeIds,
   updateStatePracticeSelection,
 } from '../utils/practiceSelection.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
+import { FORM_GROUPS } from '../data/conjugationTypes.js';
+import { isTypeCompatible } from '../utils/conjugator.js';
 import { reconcileDerivedProgressState } from '../utils/derivedProgress.js';
 
 // Centralized global app state (improvement #6). All the practice/customs/prefs
@@ -140,6 +142,7 @@ function useAppController() {
   const [learnFocus, setLearnFocus] = useState(null);
   const [guideFocus, setGuideFocus] = useState(null);
   const [labFocus, setLabFocus] = useState(null);
+  const [toolsFocus, setToolsFocus] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const authReturnFocusRef = useRef(/** @type {HTMLElement | null} */ (null));
   const [syncStatus, setSyncStatus] = useState({ kind: 'idle', message: '', at: null });
@@ -1201,6 +1204,10 @@ function useAppController() {
   const allWords = useMemo(() => [...allVerbs, ...allAdjectives], [allVerbs, allAdjectives]);
   // Cross-view actions, so views don't need ad-hoc callback props.
   function practiceWord(word, type, options = {}) {
+    if (type && !practiceCategoryForType(type)) {
+      openGuideForRule(word, type, options);
+      return;
+    }
     // Reference comparisons and weak rules prepare their own multi-form selection;
     // inventory only supplies an initial card. All other typed launches request
     // that exact form, including Check's "Practice this form" action.
@@ -1243,9 +1250,10 @@ function useAppController() {
    * @param {{ familyId?: string, launchPrefs?: Record<string, any> }} [options]
    */
   function practiceFormGroup({ familyId, launchPrefs = {} } = {}) {
+    const topic = FORM_GROUPS.find(({ id }) => id === familyId);
+    if (!regularPracticeTypeIds(topic?.typeIds).length) return false;
     setState((prev) => {
       const selection = practiceSelectionForTopic(familyId, prev.practiceSelection);
-      if (!effectiveTypeIdsForPracticeSelection(selection).length) return prev;
       return updateStatePracticeSelection(prev, selection);
     });
     setPracticePrefs((prev) => ({
@@ -1275,13 +1283,16 @@ function useAppController() {
   const clearLearnFocus = () => setLearnFocus(null);
   const clearGuideFocus = () => setGuideFocus(null);
   function openGuideForRule(word, type, options = {}) {
-    if (word || type) {
+    const targetWord = word || (type && allWords.find((item) => isTypeCompatible(item, type)));
+    if (type && !targetWord) return false;
+    if (targetWord || type) {
       setState((prev) =>
-        includeTypeFamilyInReviewState(includeWordInReviewState(prev, word), type),
+        includeTypeFamilyInReviewState(includeWordInReviewState(prev, targetWord), type),
       );
     }
-    setGuideFocus({ word, type, ...options });
+    setGuideFocus({ ...options, word: targetWord, type });
     setTab('guide');
+    return true;
   }
   // Open a specific Drills exercise from another view (e.g. the dashboard
   // routing a detected weakness into the matching drill).
@@ -1290,6 +1301,11 @@ function useAppController() {
     setTab('drills');
   }
   const clearLabFocus = () => setLabFocus(null);
+  function openToolsTab(tool, options = {}) {
+    setToolsFocus(tool ? { tool, ...options } : null);
+    setTab('tools');
+  }
+  const clearToolsFocus = () => setToolsFocus(null);
   const showAuth = () => {
     authReturnFocusRef.current =
       document.activeElement instanceof window.HTMLElement ? document.activeElement : null;
@@ -1305,7 +1321,9 @@ function useAppController() {
 
   function startReviewRecommendation(recommendation) {
     if (!recommendation) return false;
-    const typeIds = Array.isArray(recommendation.typeIds) ? recommendation.typeIds : [];
+    const typeIds = regularPracticeTypeIds(
+      Array.isArray(recommendation.typeIds) ? recommendation.typeIds : [],
+    );
     if (!typeIds.length) return false;
     setState((prev) => {
       let next = { ...prev };
@@ -1363,6 +1381,9 @@ function useAppController() {
     labFocus,
     openLabTool,
     clearLabFocus,
+    toolsFocus,
+    openToolsTab,
+    clearToolsFocus,
     addReviewRecommendation,
     startReviewRecommendation,
     showAuthModal,

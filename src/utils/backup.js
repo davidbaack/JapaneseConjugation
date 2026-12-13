@@ -1,5 +1,6 @@
 import { defaultState, mergeState } from './storage.js';
 import { mergePracticePrefs } from './practicePrefs.js';
+import { defaultPracticeSelection, updateStatePracticeSelection } from './practiceSelection.js';
 import {
   isRecord,
   validateBackupContent,
@@ -146,6 +147,21 @@ export function parseBackup(text) {
         `Version 42 did not export these areas: ${missing.map((key) => labels[key] || key).join(', ')}. They will start empty; this file cannot recover their earlier progress.`,
       );
       data.state = { ...defaultState(), ...data.state, schemaVersion: 4 };
+    }
+    const oldSelection = data.state.practiceSelection;
+    if (
+      isRecord(oldSelection) &&
+      (oldSelection.version === 1 ||
+        oldSelection.version === 2 ||
+        (oldSelection.version === undefined &&
+          (Array.isArray(oldSelection.selectedTopicIds) ||
+            Array.isArray(oldSelection.selectedCategoryIds))))
+    ) {
+      validateLearnerState(data.state);
+      data.state = updateStatePracticeSelection(data.state, defaultPracticeSelection());
+      warnings.push(
+        'This backup used the earlier form chooser. Practice starts with Verb basics selected.',
+      );
     }
     validateLearnerState(data.state, { allowMissingFields: false });
     validateSnapshotShape(data.state, defaultState());

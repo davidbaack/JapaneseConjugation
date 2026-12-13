@@ -48,7 +48,8 @@ import {
   mergePracticeStats,
   normalizePracticeStats,
 } from './practiceStats.js';
-import { buildFormStrengthRows } from './formStrength.js';
+import { buildCategoryStrengthRows, buildFormStrengthRows } from './formStrength.js';
+import { practiceCategoryForType } from '../data/practiceTaxonomy.js';
 import { reconcileDerivedProgressState } from './derivedProgress.js';
 import {
   isRecord,
@@ -1995,7 +1996,8 @@ export function selectNext(
   if (!pool.length) return null;
   const alternatives = pool.filter((p) => p.practiceKey !== lastCardId);
   const avail = alternatives.length ? alternatives : pool;
-  const formStrengths = new Map(buildFormStrengthRows(state).map((row) => [row.typeId, row]));
+  const formRows = buildFormStrengthRows(state);
+  const formStrengths = new Map(formRows.map((row) => [row.typeId, row]));
   const weakScore = practiceWeaknessScorer(state, now);
   options = { ...options, comparePriority: comparePracticePriority(options.wordLists) };
   const retryIds = new Set(state.retryQueue || []);
@@ -2021,6 +2023,11 @@ export function selectNext(
   const freshLimit = options.bonusMode ? bonusFreshCardLimit() : freshCardLimit();
   const canIntroduceFresh = newCardsIntroducedToday(state) < freshLimit;
   const fresh = canIntroduceFresh ? availableFresh : [];
+  const categoryScores = options.preferWeakestCategory
+    ? new Map(buildCategoryStrengthRows(formRows).map((row) => [row.categoryId, row.score]))
+    : null;
+  const categoryScore = (item) =>
+    categoryScores?.get(practiceCategoryForType(item.formType)?.id) ?? 50;
   const future = reviewed.filter((p) => {
     const c = state.cards[p.id];
     return c && c.nextReview > now;
@@ -2030,8 +2037,7 @@ export function selectNext(
     : [];
   const retryCandidateIds = new Set(retry.map((p) => p.practiceKey));
   const recentIds = new Set((options.recentCardIds || []).filter(Boolean));
-  // New forms enter at neutral strength. Preserve the short beginner ladder;
-  // afterwards every eligible exact form uses the same score as its meter.
+  // Preserve the short beginner ladder within the selected Practice category.
   const beginnerLadderActive =
     options.beginnerLadder && reviewedCardCount(state) < BEGINNER_LADDER_CARD_COUNT;
   const skill = [...reviewed, ...fresh].filter(
@@ -2080,6 +2086,25 @@ export function selectNext(
     return others;
   };
   const vary = (items) => avoidLastForm(dropRecent(items));
+  const differentForm = (item) => item.formType !== lastTypeId;
+  const availableDifferentForm = (item) =>
+    differentForm(item) && (!retryIds.has(item.practiceKey) || !recentIds.has(item.practiceKey));
+  const atFormLimit = categoryScores && lastFormRun >= MAX_FORM_RUN;
+  const enforceFormLimit =
+    atFormLimit &&
+    (reviewed.some(availableDifferentForm) ||
+      fresh.some(availableDifferentForm) ||
+      retry.some(availableDifferentForm));
+  const withinFormLimit = (items, enforceLimit = enforceFormLimit) =>
+    enforceLimit ? items.filter(differentForm) : items;
+  const weakestCategoryCandidates = (items, preferVariety) => {
+    const available = preferVariety ? dropRecent(items) : items;
+    // At the repeat limit, the caller has already reserved different forms,
+    // including those with recently shown cards.
+    const rotated = atFormLimit ? available : avoidLastForm(available);
+    const weakest = rotated.reduce((score, item) => Math.min(score, categoryScore(item)), Infinity);
+    return rotated.filter((item) => categoryScore(item) === weakest);
+  };
   const weakestWords = (items) => {
     // Establish exact-form eligibility before word variety and the top-eight
     // word rotation; a small weak form must not lose to an older strong form.
@@ -2091,23 +2116,47 @@ export function selectNext(
   };
   // Apply variety filters only to buckets reached in priority order.
   const choose = (preferVariety) => {
-    const varied = (items) => (preferVariety ? dropRecentWords(vary(items)) : items);
-    return (
+    const withVariety = (items) => (preferVariety ? vary(items) : items);
+    const preferOtherWords = (items) => (preferVariety ? dropRecentWords(items) : items);
+    const varied = (items) => preferOtherWords(withVariety(items));
+    const priority =
       withSelectionReason(pickDueReview(varied(due), state), 'due') ||
-      withSelectionReason(pickRetryReview(varied(retry), state), 'retry') ||
-      withSelectionReason(
-        pickSkillReview(
-          weakestWords(preferVariety ? vary(readySkill) : readySkill),
-          state,
-          options,
+      withSelectionReason(pickRetryReview(varied(withinFormLimit(retry)), state), 'retry');
+    if (priority) return priority;
+
+    const categoryPool =
+      categoryScores &&
+      new Set(
+        weakestCategoryCandidates(
+          withinFormLimit([...reviewed, ...fresh]).filter(
+            (item) => !retryIds.has(item.practiceKey),
+          ),
+          preferVariety,
         ),
+      );
+    const eligible = categoryPool
+      ? (items) => items.filter((item) => categoryPool.has(item))
+      : withVariety;
+    return (
+      withSelectionReason(
+        pickSkillReview(weakestWords(eligible(readySkill)), state, options),
         'skill',
       ) ||
-      withSelectionReason(pickFreshReview(varied(fresh), options, openBeginnerStage), 'fresh') ||
-      withSelectionReason(pickFutureReview(varied(nearDue), state, options), 'varied') ||
+      withSelectionReason(
+        pickFreshReview(preferOtherWords(eligible(fresh)), options, openBeginnerStage),
+        'fresh',
+      ) ||
+      withSelectionReason(
+        pickFutureReview(preferOtherWords(eligible(nearDue)), state, options),
+        'varied',
+      ) ||
       withSelectionReason(
         pickSkillReview(
-          weakestWords(preferVariety ? varied([...nearDue, ...future, ...reviewed]) : reviewed),
+          weakestWords(
+            preferOtherWords(
+              eligible(preferVariety ? [...nearDue, ...future, ...reviewed] : reviewed),
+            ),
+          ),
           state,
           options,
         ),
@@ -2118,8 +2167,19 @@ export function selectNext(
   let chosen = choose(true) || choose(false);
   // Pacing is soft when the current selection has no usable reviewed card.
   if (!chosen && !canIntroduceFresh) {
+    let freshFallback = availableFresh;
+    if (categoryScores) {
+      const eligible = withinFormLimit(
+        availableFresh,
+        atFormLimit && availableFresh.some(differentForm),
+      );
+      const preferred = weakestCategoryCandidates(eligible, true);
+      freshFallback = preferred.length
+        ? dropRecentWords(preferred)
+        : weakestCategoryCandidates(eligible, false);
+    }
     chosen = withSelectionReason(
-      pickFreshReview(availableFresh, options, openBeginnerStage),
+      pickFreshReview(freshFallback, options, openBeginnerStage),
       'fresh',
     );
   }
@@ -2320,51 +2380,54 @@ export function referenceProgressFor(state, item, typeId) {
   const card = (state.cards || {})[ruleId];
   const level = getCardLevel(card);
   const levelInfo = SRS_LEVELS[level] || SRS_LEVELS[0];
-  const reviews = (card?.correct || 0) + (card?.incorrect || 0);
+  const correct = card?.correct || 0;
+  const incorrect = card?.incorrect || 0;
+  const reviews = correct + incorrect;
   if (!card || reviews === 0) {
     return {
       ruleId,
       level,
       status: 'new',
       label: 'New',
-      tone: 'bg-stone-100 text-stone-600 border-stone-200',
+      tone: 'bg-stone-100 text-stone-700 border-stone-200 dark:bg-stone-800 dark:text-stone-300 dark:border-stone-700',
       levelInfo,
       reviews,
       detail: 'Not practiced yet',
     };
   }
-  if (card.nextReview <= Date.now()) {
-    return {
-      ruleId,
-      level,
-      status: 'due',
-      label: 'Due',
-      tone: 'bg-amber-50 text-amber-700 border-amber-200',
-      levelInfo,
-      reviews,
-      detail: `${reviews} review${reviews === 1 ? '' : 's'} · ready to review`,
-    };
-  }
+  const detail = `${correct}/${reviews} right`;
   if (level >= 4) {
     return {
       ruleId,
       level,
       status: 'mastered',
-      label: 'Mastered',
-      tone: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      label: 'Strong',
+      tone: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/35 dark:text-emerald-300 dark:border-emerald-800',
       levelInfo,
       reviews,
-      detail: `${levelInfo.name} · next in ${fmtInterval(Math.max(0, (card.nextReview - Date.now()) / DAY))}`,
+      detail,
+    };
+  }
+  if (incorrect > 0 && correct / reviews < 0.65) {
+    return {
+      ruleId,
+      level,
+      status: 'needs-practice',
+      label: 'Needs practice',
+      tone: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/35 dark:text-amber-300 dark:border-amber-800',
+      levelInfo,
+      reviews,
+      detail,
     };
   }
   return {
     ruleId,
     level,
     status: 'learning',
-    label: levelInfo.name,
-    tone: `${levelInfo.bg} ${levelInfo.text} ${levelInfo.border}`,
+    label: 'Building',
+    tone: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/35 dark:text-indigo-300 dark:border-indigo-800',
     levelInfo,
     reviews,
-    detail: `${reviews} review${reviews === 1 ? '' : 's'} · next in ${fmtInterval(Math.max(0, (card.nextReview - Date.now()) / DAY))}`,
+    detail,
   };
 }

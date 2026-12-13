@@ -20,28 +20,31 @@ The current app shape is:
 ### Practice
 
 Practice opens directly into the next continuous card when cards are available.
-A compact summary above the exercise shows the selected exact forms. Choose
-forms opens a searchable chooser with one checkbox per exact form, grouped under
-expandable grammar headings with meanings and Japanese examples. Fresh learners
-start with the eight basic verb forms, and selection persists between visits.
+Use the **Form strength** panel to choose what to practice. It sits beside the
+exercise on desktop and above it on narrow screens. Its nine checkboxes cover
+Verb basics, Te-form & requests, Potential, Desire & volitional, Conditionals,
+Commands & prohibitions, Passive & causative, Connecting forms, and Adjectives.
+New learners start with Verb basics, which covers eight plain and polite verb
+forms. Your selection persists between visits.
 
-Launches from Learn, Drills, Guide, and Stats update that persistent selection.
-A word-level "Practice this" launch from Check or Lookup can lock Practice to
-that word until the learner exits its banner.
+Each card names and grades one exact form. An exact-form launch from Learn or
+Tools opens that form and selects its category. Supported forms outside regular
+Practice open in Guide. A word-level "Practice this" launch from Check or Lookup
+can lock Practice to that word until you exit its banner.
 
-Default Practice is continuous: it has no 12-card target, daily-goal stop, or
-completion summary. Selection favors the weakest eligible exact forms, delayed
-retry of recent misses, and varied words in the same weak patterns. Form strength
-meters show the same saved estimate used for selection, with recent answers
-moving each score toward 100 or 0. New forms start at neutral 50, and sparse
-evidence is labeled First attempt or Early estimate. SRS review
-data still exists for planning, but due cards do not drive the default queue.
+Recent misses return after a few cards. For regular cards, Practice favors the
+weakest checked category with eligible forms, then the weakest exact form in that
+category. It varies words within a form and rotates forms when alternatives are
+available. A much weaker form can appear up to three times in a row before
+another eligible form gets a turn. Each category meter averages its form scores.
+New forms start at 50. After one or two answers, the category meter shows
+First attempt or Early estimate.
 
-Each checkbox changes only its exact form, immediately, and at least one form
-must remain selected. An eligible active card stays in place; an ineligible
-card is replaced without recording a skip, miss, or progress event. Word removal
-on the active card updates the same durable word-exclusion state managed from
-Tools, and removed words can be restored there.
+Category changes take effect immediately, and at least one category stays
+checked. If the current card is still eligible, it stays in place. Otherwise,
+Practice replaces it and clears the unfinished answer without recording a skip,
+miss, or progress event. You can remove the current word from automatic Practice
+and restore it later in Tools.
 
 Active cards support typed answers, multiple choice, self-check, and spoken
 answers; forward production, reading/reverse practice, and automatic mixing;
@@ -137,16 +140,12 @@ than in global Settings.
   `public/data/verb-lexicon.json` and `data/sentence-reviews/2026-10-17-lexical-repair.json`.
 - Word filters: JLPT N5-N1, 23 Genki lessons, 50 Minna no Nihongo lessons, word
   types, word groups, and custom study lists.
-- Card coverage: 126 selectable card types across 13 form families.
-- Practice scope: a collapsed exact-form chooser with searchable names, meanings,
-  and Japanese examples. Selection prioritizes the weakest eligible exact forms
-  before rotating words, with source-specific retries for Reading practice.
+- Card coverage: 126 app card types across 13 form families. Regular Practice
+  covers 41 forms across the nine categories above.
+- Reading practice tracks retries by the exact source form shown on the card.
 - Minimal-pair support covers contrasts such as ichidan vs godan ru-verbs,
   i-adjective vs na-adjective, passive vs potential, godan sound-change
   clusters, and causative vs passive.
-
-The default automatic Practice scope is verb-first plus common textbook
-adjectives with the eight basic verb forms selected.
 
 AI coaching remains anonymous with shared network and global spending limits;
 see [the AI budget policy](docs/ai-budget.md). Optional telemetry sends only the

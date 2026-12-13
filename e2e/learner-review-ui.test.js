@@ -70,12 +70,12 @@ for (const viewport of [
       { selectionOrigin: 'new', label: 'New' },
       { selectionOrigin: 'review', label: 'Review' },
       {
-        selectionReason: 'Strengthening Humble forms with a longer Practice source explanation',
-        label: 'Strengthening Humble forms with a longer Practice source explanation',
+        selectionReason: 'Strengthening connecting forms with a longer Practice source explanation',
+        label: 'Strengthening connecting forms with a longer Practice source explanation',
       },
     ]) {
       await seedPractice(page, {
-        types: ['humble', 'humble-polite'],
+        types: ['connecting-nagara'],
         word: SURU,
         prefs: { sentenceMode: true },
         ...source,
@@ -95,7 +95,7 @@ for (const viewport of [
   });
 }
 
-test('Humble lesson exact forms stay visible through resize without changing browsing or the card', async ({
+test('an omitted lesson form opens Guide and keeps the Practice categories checked', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -104,45 +104,36 @@ test('Humble lesson exact forms stay visible through resize without changing bro
   await page.getByRole('textbox', { name: 'Find a rule', exact: true }).fill('Humble');
   await page
     .locator('#lesson-panel-humble')
-    .getByRole('button', { name: 'Practice this', exact: true })
+    .getByRole('button', { name: 'Guide Humble', exact: true })
     .click();
-  const summary = page.getByTestId('practice-form-summary');
-  await expect(summary).toHaveText('Humble · plain / Humble · polite');
-  await expect(page.getByRole('heading', { name: 'Practicing 2 forms' })).toBeVisible();
-  const activeBefore = await page.evaluate(() =>
-    JSON.parse(sessionStorage.getItem('jp-study-current') || 'null'),
+  await expect(page.getByRole('tab', { name: 'Guide', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
   );
+  await expect(page.getByRole('button', { name: 'Exit focus', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
-  // Return to the chooser if resizing scrolled to the focused answer.
-  await summary.scrollIntoViewIfNeeded();
-  await expect(summary).toHaveText('Humble · plain / Humble · polite');
-  await page.getByRole('button', { name: 'Choose forms', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Humble · plain', exact: true })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'Humble · polite', exact: true })).toBeChecked();
-  const basic = page.getByRole('button', { name: 'Basic forms', exact: true });
-  await basic.click();
-  await page.getByRole('button', { name: 'Auto next off', exact: true }).click();
-  await expect(basic).toHaveAttribute('aria-expanded', 'true');
-  expect(
-    await page.evaluate(() => JSON.parse(sessionStorage.getItem('jp-study-current') || 'null')),
-  ).toMatchObject({
-    dict: activeBefore.dict,
-    type: activeBefore.type,
-  });
+  await page.getByRole('tab', { name: 'Practice', exact: true }).click();
+  const list = page.getByRole('complementary', { name: 'Form strength' });
+  await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(list.getByRole('checkbox', { name: 'Verb basics' })).toBeChecked();
 });
 
 test('Practice keeps the target above reachable mobile answer controls', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await seedPractice(page);
   const answer = page.getByRole('textbox', { name: 'Answer', exact: true });
+  const target = page
+    .getByRole('region', { name: 'Practice exercise' })
+    .getByText('Plain Past', { exact: true })
+    .first();
   await expect(page.getByText('New to conjugation?', { exact: true })).toHaveCount(0);
-  await expectAbove(page.getByText('Plain Past', { exact: true }).first(), answer);
+  await expectAbove(target, answer);
   const answerDock = page.locator('[data-action-dock]').filter({ has: answer });
   await answerDock.scrollIntoViewIfNeeded();
   await expect(answerDock).toBeInViewport({ ratio: 1 });
   await expect(answer).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText('Plain Past', { exact: true }).first()).toBeInViewport({ ratio: 1 });
-  await expectAbove(page.getByText('Plain Past', { exact: true }).first(), answer);
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expectAbove(target, answer);
   await expect(page.getByRole('button', { name: 'Check (Enter)', exact: true })).toBeInViewport({
     ratio: 1,
   });
@@ -166,7 +157,7 @@ test('answer-mode tips follow the visible controls while preserving the card and
   await seedPractice(page);
   const tip = page.getByTestId('practice-answer-tip');
   await expect(tip).toContainText('Type romaji like');
-  await expect(page.getByRole('heading', { name: 'Practicing 1 form', exact: true })).toBeVisible();
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(1);
   const styles = page.getByRole('group', { name: 'Answer style', exact: true });
   await styles.getByRole('button', { name: 'Choose', exact: true }).click();
   await expect(tip).toContainText('Choose the matching answer');

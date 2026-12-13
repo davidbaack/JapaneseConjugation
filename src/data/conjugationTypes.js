@@ -28,6 +28,8 @@ export const CONJ_TYPES = [
     hint: 'lower your own action politely',
   },
   { id: 'te-form', label: 'Te-form', sub: 'て形', hint: '~て / ~で' },
+  { id: 'connecting-tari', label: 'Connecting たり', sub: 'たり / だり', hint: 'do things like ~' },
+  { id: 'connecting-nagara', label: 'Connecting ながら', sub: 'ながら', hint: 'while doing ~' },
   { id: 'potential', label: 'Potential', sub: '可能形', hint: 'can / be able to' },
   { id: 'potential-polite', label: 'Potential Polite', sub: '可能形ます', hint: 'can ~ politely' },
   { id: 'potential-negative', label: 'Potential Negative', sub: '', hint: 'cannot ~' },
@@ -673,6 +675,11 @@ export const TYPE_PACKS = [
 ];
 
 export const FORM_GROUPS = [
+  {
+    id: 'activity-connectors',
+    label: 'Connecting forms',
+    typeIds: ['connecting-tari', 'connecting-nagara'],
+  },
   {
     id: 'basic-tenses',
     label: 'Core Verb Forms',

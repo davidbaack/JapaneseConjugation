@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { accuracyForTotals, evidenceLabelForTotals } from '../utils/practiceStats.js';
-import { IconSpark } from '../components/Icons.jsx';
+import { IconChevronDown, IconSpark } from '../components/Icons.jsx';
 import ScriptDisplay from '../components/ScriptDisplay.jsx';
 import StickyAction from '../components/StickyAction.jsx';
+import { exerciseMeaningForWord } from '../utils/exerciseMeaning.js';
 import {
   isAdjective,
   classifyGroupId,
@@ -178,6 +179,7 @@ export default function ClassificationView() {
     state,
     setState,
     setTab,
+    openToolsTab,
     allWords: words,
     builtInWords,
     practicePrefs,
@@ -186,10 +188,16 @@ export default function ClassificationView() {
   } = useApp();
   const filtered = useMemo(
     () =>
-      filterWordsForStudyScope(words, { cards: state.cards }, practicePrefs, wordLists, {
-        builtInWords,
-      }),
-    [words, state.cards, practicePrefs, wordLists, builtInWords],
+      filterWordsForStudyScope(
+        words,
+        { cards: state.cards, reviewScope: state.reviewScope },
+        practicePrefs,
+        wordLists,
+        {
+          builtInWords,
+        },
+      ),
+    [words, state.cards, state.reviewScope, practicePrefs, wordLists, builtInWords],
   );
   const [current, setCurrent] = useState(null);
   const [result, setResult] = useState(null);
@@ -223,14 +231,24 @@ export default function ClassificationView() {
 
   if (!filtered.length) {
     return (
-      <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-8 text-center text-stone-500">
-        <p className="mb-4">No words match the current filters.</p>
-        <button
-          onClick={() => setTab('settings')}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
-        >
-          Go to Settings
-        </button>
+      <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-8 text-center text-stone-600 dark:text-stone-400">
+        <p className="mb-4">No words match the current word filters.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => (openToolsTab ? openToolsTab('words') : setTab('tools'))}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
+          >
+            Manage words in Tools
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('practice')}
+            className="px-4 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 text-sm rounded-lg transition"
+          >
+            Open Practice
+          </button>
+        </div>
       </div>
     );
   }
@@ -256,20 +274,23 @@ export default function ClassificationView() {
   function choose(group) {
     if (result) return;
     const ok = group === correctCategory;
-    const prev = stats.byGroup?.[correctCategory] || { attempted: 0, correct: 0 };
-    setState({
-      ...state,
-      classify: {
-        attempted: (stats.attempted || 0) + 1,
-        correct: (stats.correct || 0) + (ok ? 1 : 0),
-        byGroup: {
-          ...(stats.byGroup || {}),
-          [correctCategory]: {
-            attempted: prev.attempted + 1,
-            correct: prev.correct + (ok ? 1 : 0),
+    setState((s) => {
+      const currentStats = s.classify || defaultState().classify;
+      const prev = currentStats.byGroup?.[correctCategory] || { attempted: 0, correct: 0 };
+      return {
+        ...s,
+        classify: {
+          attempted: (currentStats.attempted || 0) + 1,
+          correct: (currentStats.correct || 0) + (ok ? 1 : 0),
+          byGroup: {
+            ...(currentStats.byGroup || {}),
+            [correctCategory]: {
+              attempted: prev.attempted + 1,
+              correct: prev.correct + (ok ? 1 : 0),
+            },
           },
         },
-      },
+      };
     });
     setResult({ ok, chosen: group });
   }
@@ -347,18 +368,20 @@ export default function ClassificationView() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h3 className="font-medium text-stone-950 dark:text-stone-50">Classification drill</h3>
-            <p className="text-xs text-stone-500">
+            <p className="text-xs text-stone-600 dark:text-stone-400">
               Practice the group recognition step before conjugating.
             </p>
-            <div className="text-[9px] text-stone-400 mt-1">JLPT {getWordMeta(current).jlpt}</div>
+            <div className="text-[11px] text-stone-600 dark:text-stone-400 mt-1">
+              Word level: {getWordMeta(current).jlpt}
+            </div>
           </div>
-          <div className="text-xs text-stone-500 text-right">
+          <div className="text-xs text-stone-600 dark:text-stone-400 text-right tabular-nums">
             <div>
               {stats.correct || 0} right / {stats.attempted || 0}{' '}
               {stats.attempted === 1 ? 'attempt' : 'attempts'}
             </div>
             <div>{accuracyLabel}</div>
-            <div className="text-[9px] text-stone-400 mt-1">
+            <div className="text-[11px] text-stone-600 dark:text-stone-400 mt-1">
               {[
                 getWordMeta(current).lesson && `Genki L${getWordMeta(current).lesson}`,
                 getWordMeta(current).minnaLesson && `Minna L${getWordMeta(current).minnaLesson}`,
@@ -372,14 +395,19 @@ export default function ClassificationView() {
           <ScriptDisplay
             view={currentView}
             className="text-5xl font-medium mb-2 text-stone-900 dark:text-stone-50"
-            subClassName="text-stone-500"
+            subClassName="text-stone-600 dark:text-stone-400"
           />
-          <div className="text-sm text-stone-400 italic mt-2">{current.meaning}</div>
+          {practicePrefs.englishHints !== 'hidden' && (
+            <div className="text-sm text-stone-600 dark:text-stone-400 italic mt-2">
+              {exerciseMeaningForWord(current)}
+            </div>
+          )}
         </div>
         <div className="grid sm:grid-cols-3 gap-2">
           {allowed.map((o) => (
             <button
               key={o.id}
+              type="button"
               onClick={() => choose(o.id)}
               disabled={!!result}
               className={`px-3 py-3 rounded-xl border text-sm font-medium transition ${
@@ -399,23 +427,6 @@ export default function ClassificationView() {
             </button>
           ))}
         </div>
-        <details className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/55 dark:border-indigo-900/60 dark:bg-indigo-950/20">
-          <summary className="cursor-pointer px-3 py-3 text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
-            Group decoder
-          </summary>
-          <div className="grid gap-2 border-t border-indigo-100 px-3 py-3 dark:border-indigo-900/60 sm:grid-cols-3">
-            {GROUP_DECODER_ROWS.map((row) => (
-              <div key={row.id} className="min-w-0">
-                <div className="text-xs font-semibold text-stone-800 dark:text-stone-100">
-                  {row.label}
-                </div>
-                <div className="mt-0.5 text-xs text-stone-600 dark:text-stone-300">
-                  {row.decoder}
-                </div>
-              </div>
-            ))}
-          </div>
-        </details>
         {result && (
           <>
             <div
@@ -450,7 +461,7 @@ export default function ClassificationView() {
                 </span>
               </div>
               {teaching?.aliasText && (
-                <div className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                   {teaching.aliasText}
                 </div>
               )}
@@ -466,7 +477,7 @@ export default function ClassificationView() {
                     <span className="font-semibold text-stone-800 dark:text-stone-100">
                       Example:{' '}
                     </span>
-                    <span lang="ja">{teaching.example}</span>
+                    <span lang="ja">{teaching.example.replace(' -> ', ' → ')}</span>
                   </div>
                 )}
                 {teaching?.trap && (
@@ -483,22 +494,17 @@ export default function ClassificationView() {
                     <div className="mt-1">
                       <span lang="ja" className="font-semibold text-stone-900 dark:text-stone-100">
                         {teaching.masuDiagnostic.dict}
-                        {' -> '}
+                        {' → '}
                         {teaching.masuDiagnostic.politeSurface}
                       </span>
                       <span className="ml-2">{teaching.masuDiagnostic.clue}</span>
                     </div>
-                    <div className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                    <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                       {teaching.masuDiagnostic.contrast}
                     </div>
                   </div>
                 )}
               </div>
-              {!geminiKey && (
-                <div className="mt-2 text-xs text-stone-400 text-center">
-                  Gemini is not configured for classification coaching.
-                </div>
-              )}
               {aiErr && <div className="mt-2 text-sm text-rose-600">{aiErr}</div>}
               {aiText && (
                 <div className="mt-3 rounded-xl border border-indigo-100 bg-white/70 dark:bg-stone-900 px-3 py-2 text-sm text-stone-700 dark:text-stone-300 leading-relaxed whitespace-pre-wrap max-h-80 overflow-y-auto">
@@ -507,19 +513,22 @@ export default function ClassificationView() {
               )}
             </div>
             <StickyAction pad="-mx-5 px-5" className="mt-3">
-              <div className="grid sm:grid-cols-2 gap-2">
+              <div className={`grid gap-2 ${geminiKey ? 'sm:grid-cols-2' : ''}`}>
+                {geminiKey && (
+                  <button
+                    type="button"
+                    onClick={explainClassificationWithAI}
+                    className="py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <IconSpark className="w-4 h-4" />
+                    {aiLoading ? 'Cancel' : 'AI why'}
+                  </button>
+                )}
                 <button
-                  onClick={explainClassificationWithAI}
-                  disabled={!geminiKey}
-                  className="py-2 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-sm font-medium inline-flex items-center justify-center gap-1.5 transition"
-                >
-                  <IconSpark className="w-4 h-4" />
-                  {aiLoading ? 'Cancel' : 'AI why'}
-                </button>
-                <button
+                  type="button"
                   onClick={next}
                   autoFocus
-                  className="py-2 px-3 bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 text-white dark:text-stone-900 rounded-xl text-sm font-medium transition"
+                  className="py-2.5 px-3 bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 text-white dark:text-stone-900 rounded-xl text-sm font-medium transition"
                 >
                   Next
                 </button>
@@ -527,16 +536,34 @@ export default function ClassificationView() {
             </StickyAction>
           </>
         )}
+        <details className="group mt-4 rounded-xl border border-indigo-100 bg-indigo-50/55 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-3 text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 [&::-webkit-details-marker]:hidden">
+            <span>Group decoder</span>
+            <IconChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="grid gap-2 border-t border-indigo-100 px-3 py-3 dark:border-indigo-900/60 sm:grid-cols-3">
+            {GROUP_DECODER_ROWS.map((row) => (
+              <div key={row.id} className="min-w-0">
+                <div className="text-xs font-semibold text-stone-800 dark:text-stone-100">
+                  {row.label}
+                </div>
+                <div className="mt-0.5 text-xs text-stone-600 dark:text-stone-300">
+                  {row.decoder}
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
       </div>
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-5 text-left">
         <div className="flex items-center justify-between gap-3 mb-4">
           <div>
             <h3 className="font-medium text-stone-950 dark:text-stone-50">Group progress</h3>
-            <p className="text-xs text-stone-500">
+            <p className="text-xs text-stone-600 dark:text-stone-400">
               Accuracy by class for the current word filters.
             </p>
           </div>
-          <div className="text-xs text-stone-400 tabular-nums">
+          <div className="text-xs text-stone-600 dark:text-stone-400 tabular-nums">
             {groupRows.filter((r) => r.attempted).length}/{groupRows.length} practiced
           </div>
         </div>
@@ -551,7 +578,7 @@ export default function ClassificationView() {
                   <div className="text-sm font-medium text-stone-800 dark:text-stone-200">
                     {row.label}
                   </div>
-                  <div className="text-xs text-stone-500">{row.hint}</div>
+                  <div className="text-xs text-stone-600 dark:text-stone-400">{row.hint}</div>
                 </div>
                 <div className="text-sm font-semibold tabular-nums text-stone-700 dark:text-stone-300">
                   {row.attempted >= 3
@@ -561,13 +588,20 @@ export default function ClassificationView() {
                       : 'New'}
                 </div>
               </div>
-              <div className="mt-2 h-2 bg-white dark:bg-stone-900 rounded-full overflow-hidden border border-stone-100 dark:border-stone-800">
+              <div
+                role="progressbar"
+                aria-label={`${row.label} accuracy`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={row.attempted ? row.accuracy : 0}
+                className="mt-2 h-2 bg-white dark:bg-stone-900 rounded-full overflow-hidden border border-stone-100 dark:border-stone-800"
+              >
                 <div
                   className={`h-full ${row.accuracy >= 80 ? 'bg-emerald-500' : row.accuracy >= 50 ? 'bg-amber-500' : 'bg-rose-500'}`}
                   style={{ width: (row.attempted ? row.accuracy : 0) + '%' }}
                 />
               </div>
-              <div className="mt-1 text-[11px] text-stone-400 tabular-nums">
+              <div className="mt-1 text-[11px] text-stone-600 dark:text-stone-400 tabular-nums">
                 {row.correct || 0} right / {row.attempted || 0}{' '}
                 {row.attempted === 1 ? 'attempt' : 'attempts'}
               </div>

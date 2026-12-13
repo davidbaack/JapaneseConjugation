@@ -23,7 +23,7 @@
     },
     {
       "path": "src/utils/conjugator.js",
-      "sha256": "ffc2b199bfd0294d745606ea660db3b9a93c287640ac551abe1e71e09c3fff97"
+      "sha256": "6f20ee7c18cfea77ef91f4511cde060a0c967d345dba7bb718674d79c2eb0dcd"
     },
     {
       "path": "src/utils/sentenceTrust.js",

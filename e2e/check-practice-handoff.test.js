@@ -13,15 +13,17 @@ async function activeCard(page) {
   return page.evaluate(() => JSON.parse(sessionStorage.getItem('jp-study-current') || 'null'));
 }
 
-async function savedTypes(page) {
+async function savedCategories(page) {
   return page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key) || 'null')?.state?.enabledTypes,
+    (key) =>
+      JSON.parse(localStorage.getItem(key) || 'null')?.state?.practiceSelection
+        ?.selectedCategoryIds,
     STORAGE_KEY,
   );
 }
 
 for (const answerMode of ['input', 'choice']) {
-  test(`Check replaces Causative with Plain Negative in ${answerMode} Practice`, async ({
+  test(`Check opens an exact card and selects its category in ${answerMode} Practice`, async ({
     page,
   }) => {
     const state = defaultState();
@@ -52,7 +54,10 @@ for (const answerMode of ['input', 'choice']) {
       },
     );
     await page.reload();
-    await expect(page.getByTestId('practice-form-summary')).toContainText('Causative · plain');
+    const formList = page.getByRole('complementary', { name: 'Form strength' });
+    await expect(
+      formList.getByRole('checkbox', { name: 'Passive & causative', exact: true }),
+    ).toBeChecked();
     await page.getByRole('tab', { name: 'Tools', exact: true }).click();
     await page.getByRole('tab', { name: /^Check/ }).click();
     await page.getByLabel('Conjugated form', { exact: true }).fill('yomunai');
@@ -65,28 +70,27 @@ for (const answerMode of ['input', 'choice']) {
     await expect
       .poll(() => activeCard(page))
       .toMatchObject({ dict: '読む', type: 'plain-negative' });
-    await expect.poll(() => savedTypes(page)).toEqual(['plain-negative']);
+    await expect.poll(() => savedCategories(page)).toEqual(['core-forms']);
+    await expect(formList.getByRole('checkbox', { checked: true })).toHaveCount(1);
     await expect(
-      page.getByRole('heading', { name: 'Practicing 1 form', exact: true }),
-    ).toBeVisible();
+      formList.getByRole('checkbox', { name: 'Verb basics', exact: true }),
+    ).toBeChecked();
     if (answerMode === 'input') {
-      await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('yomanai');
+      await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('読まない');
     } else {
       await page.getByRole('button', { name: /^(読まない|よまない)$/ }).click();
     }
     await expect(page.getByText('Correct.', { exact: true }).last()).toBeVisible();
     await page.getByRole('button', { name: 'Next card', exact: true }).click();
-    await expect
-      .poll(() => activeCard(page))
-      .toMatchObject({ dict: '読む', type: 'plain-negative' });
+    await expect.poll(() => activeCard(page)).toMatchObject({ dict: '読む' });
 
     await page.getByRole('button', { name: 'Exit focus', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Exit focus', exact: true })).toHaveCount(0);
-    await expect.poll(() => savedTypes(page)).toEqual(['plain-negative']);
-    await expect.poll(async () => (await activeCard(page))?.type).toBe('plain-negative');
+    await expect.poll(() => savedCategories(page)).toEqual(['core-forms']);
+    await expect.poll(async () => (await activeCard(page))?.type).toMatch(/^(plain|polite)-/);
     await page.reload();
-    await expect.poll(async () => (await activeCard(page))?.type).toBe('plain-negative');
-    await expect.poll(() => savedTypes(page)).toEqual(['plain-negative']);
+    await expect.poll(async () => (await activeCard(page))?.type).toMatch(/^(plain|polite)-/);
+    await expect.poll(() => savedCategories(page)).toEqual(['core-forms']);
     await expect(page.getByRole('button', { name: 'Exit focus', exact: true })).toHaveCount(0);
   });
 }

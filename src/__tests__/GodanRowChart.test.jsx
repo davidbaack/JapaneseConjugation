@@ -28,6 +28,6 @@ describe('GodanRowChart', () => {
     const highlightedCell = screen.getByTestId('godan-row-む-a-row');
     expect(highlightedCell.getAttribute('aria-current')).toBe('true');
     expect(highlightedCell.textContent).toContain('ま');
-    expect(screen.getByText(/Highlighted shift:/).textContent).toContain('む -> ま');
+    expect(screen.getByText(/Highlighted shift:/).textContent).toContain('む → ま');
   });
 });

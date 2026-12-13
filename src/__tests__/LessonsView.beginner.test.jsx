@@ -5,8 +5,6 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import LessonsView from '../views/LessonsView.jsx';
 import { PracticeAnswerTip } from '../views/study/AnswerInputPanel.jsx';
-import PracticeSelector from '../views/study/PracticeSelector.jsx';
-import { practiceSelectionForTypeIds } from '../utils/practiceSelection.js';
 
 vi.mock('../state/AppStateContext.jsx', () => ({
   useApp: () => ({ allWords: [] }),
@@ -92,16 +90,5 @@ describe('beginner learning support', () => {
     rerender(<PracticeAnswerTip phase="reviewing" answerMode="choice" listeningPrompt />);
     expect(tip.textContent).toContain('choose Next card');
     expect(tip.textContent).not.toContain('Listen to the prompt');
-  });
-
-  it('uses singular and plural counts for the exact selected scope', () => {
-    const { rerender } = render(
-      <PracticeSelector selection={practiceSelectionForTypeIds(['plain-past'])} />,
-    );
-    expect(screen.getByRole('heading', { name: 'Practicing 1 form' })).toBeTruthy();
-    rerender(
-      <PracticeSelector selection={practiceSelectionForTypeIds(['humble', 'humble-polite'])} />,
-    );
-    expect(screen.getByRole('heading', { name: 'Practicing 2 forms' })).toBeTruthy();
   });
 });

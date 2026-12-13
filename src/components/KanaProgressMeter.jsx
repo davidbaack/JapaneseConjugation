@@ -20,18 +20,18 @@ function classForCell(cell, mode) {
   }
 
   if (cell.state === 'correct') {
-    return 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300';
+    return 'bg-emerald-50 border-emerald-400 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-700 dark:text-emerald-300';
   }
   if (cell.state === 'wrong' || cell.state === 'extra') {
-    return 'bg-rose-50 border-rose-300 text-rose-800 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-300';
+    return 'bg-rose-50 border-rose-400 ring-1 ring-rose-300 text-rose-800 underline decoration-wavy decoration-rose-500 underline-offset-4 dark:bg-rose-950/30 dark:border-rose-700 dark:ring-rose-800 dark:text-rose-300';
   }
   if (cell.state === 'pending') {
     return 'bg-white dark:bg-stone-900 border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300';
   }
   if (cell.state === 'hint') {
-    return 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300';
+    return 'bg-amber-50 border-dashed border-amber-400 text-amber-800 dark:bg-amber-950/30 dark:border-amber-700 dark:text-amber-300';
   }
-  return 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-800 text-stone-300';
+  return 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-800 text-stone-400';
 }
 
 export default function KanaProgressMeter({
@@ -59,8 +59,8 @@ export default function KanaProgressMeter({
       <div className="flex flex-wrap justify-center gap-1.5" lang="ja" aria-hidden="true">
         {visibleCells.map((cell, i) => (
           <div
-            key={`${i}-${cell.expected}-${cell.state}`}
-            className={`${sizeClasses[size] || sizeClasses.sm} border flex items-center justify-center font-medium tabular-nums transition ${classForCell(cell, mode)}`}
+            key={`${i}-${cell.expected}`}
+            className={`${sizeClasses[size] || sizeClasses.sm} border flex items-center justify-center font-medium tabular-nums transition-colors ${classForCell(cell, mode)}`}
           >
             {cell.shown || '\u00b7'}
           </div>
@@ -68,6 +68,8 @@ export default function KanaProgressMeter({
       </div>
       {status && (
         <div
+          role="status"
+          aria-live="polite"
           className={`mt-2 text-xs text-center ${statusToneClasses[statusTone] || statusToneClasses.neutral}`}
         >
           {status}

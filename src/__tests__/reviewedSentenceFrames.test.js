@@ -59,7 +59,11 @@ describe('explicit reviewed sentence content', () => {
       }
     }
     expect(supported).toBeGreaterThan(500);
-    for (const { id } of ALL_CARD_TYPES) expect(counts.get(id)).toBeGreaterThan(0);
+    const formsAwaitingContexts = new Set(['connecting-tari', 'connecting-nagara']);
+    for (const { id } of ALL_CARD_TYPES) {
+      if (formsAwaitingContexts.has(id)) expect(counts.has(id)).toBe(false);
+      else expect(counts.get(id)).toBeGreaterThan(0);
+    }
   });
 
   it('pairs a human subject with energetic and preserves it across languages', () => {

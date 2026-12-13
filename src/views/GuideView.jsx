@@ -10,6 +10,7 @@ import {
   GUIDE_SESSION_TARGET,
   applyGuideAttemptToState,
   buildGuideCard,
+  buildGuideDiagnosticInsight,
   gradeGuideStep,
   guideResultFromSteps,
   guideGroupOptions,
@@ -17,8 +18,10 @@ import {
 import { formDisplay } from '../utils/display.js';
 import { exerciseMeaningForWord } from '../utils/exerciseMeaning.js';
 import { conjugateItem, isTypeCompatible, wordKey } from '../utils/conjugator.js';
+import { stepCoachHint } from '../utils/conjugatorExplain.js';
 import { ANSWER_OUTCOME, answerOutcomeCopy } from '../utils/answerFeedbackCopy.js';
-import { groupDisplayLabel } from '../utils/groupDisplay.js';
+import { groupDisplayLabel, groupRecognitionClue, groupTrapText } from '../utils/groupDisplay.js';
+import { toKanaInputValue } from '../utils/romaji.js';
 import { createSyncEventId } from '../utils/syncMetadata.js';
 
 function pct(correct, attempted) {
@@ -31,13 +34,39 @@ const GUIDE_STEP_META = {
   answer: { number: '3', shortLabel: 'Answer', nextLabel: 'Finish card' },
 };
 
+const GROUP_CHOICE_LABELS = {
+  godan: 'godan / u-verb',
+  ichidan: 'ichidan / ru-verb',
+  suru: 'irregular',
+  kuru: 'irregular',
+  'irregular-adjective': 'irregular',
+  irregular: 'irregular',
+  'i-adjective': 'i-adjective',
+  'na-adjective': 'na-adjective',
+};
+
+function formatGuideGroupLabel(groupId, fallbackLabel = '') {
+  const choiceLabel = GROUP_CHOICE_LABELS[groupId];
+  const detail = fallbackLabel || groupDisplayLabel(groupId);
+  if (choiceLabel && detail && !detail.toLowerCase().includes(choiceLabel.toLowerCase())) {
+    return `${choiceLabel} (${detail})`;
+  }
+  return choiceLabel || detail || String(groupId || 'No answer');
+}
+
 export function StepResult({ step, announce = false, resolved = true }) {
   const ok = step.correct;
   const submitted =
     step.id === 'group'
-      ? groupDisplayLabel(step.submitted)
+      ? step.submitted
+        ? formatGuideGroupLabel(step.submitted)
+        : 'No answer'
       : String(step.submitted || '').trim() || 'No answer';
-  const expected = step.expectedLabel || step.expected;
+  const expected =
+    step.id === 'group'
+      ? formatGuideGroupLabel(step.expected, step.expectedLabel)
+      : step.expectedLabel || step.expected;
+  const valueLang = step.id === 'group' ? undefined : 'ja';
   return (
     <div
       role={announce ? 'status' : undefined}
@@ -45,24 +74,39 @@ export function StepResult({ step, announce = false, resolved = true }) {
       className={`rounded-lg border px-3 py-2 ${
         ok
           ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/25 dark:text-emerald-200'
-          : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/25 dark:text-rose-200'
+          : step.revealed
+            ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/25 dark:text-amber-200'
+            : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/25 dark:text-rose-200'
       }`}
     >
       <div className="flex items-start gap-2">
         {ok ? <IconCheck className="mt-0.5 h-4 w-4" /> : <IconX className="mt-0.5 h-4 w-4" />}
         <div className="min-w-0">
           <div className="text-sm font-semibold">{step.label}</div>
-          <div className="mt-0.5 space-y-0.5 text-xs opacity-85">
+          <div className="mt-0.5 space-y-0.5 text-xs opacity-90">
             {ok && !step.assisted && <div>{answerOutcomeCopy(ANSWER_OUTCOME.correct)}</div>}
-            {ok && step.assisted && step.revealed && !resolved && (
-              <div>Answer revealed. Correct it to continue.</div>
-            )}
-            {ok && step.assisted && (!step.revealed || resolved) && <div>Completed with help.</div>}
-            {ok && step.revealed && <div>Correct answer: {expected}</div>}
-            {!ok && (
+            {ok && step.assisted && <div>Completed with help.</div>}
+            {!ok && step.revealed && (
               <>
-                <div>Your answer: {submitted}</div>
-                <div>Correct answer: {expected}</div>
+                <div>
+                  {resolved
+                    ? 'Answer revealed — recorded as missed.'
+                    : 'Answer revealed. Enter it below to continue.'}
+                </div>
+                <div>
+                  Correct answer: <span lang={valueLang}>{expected}</span>
+                </div>
+              </>
+            )}
+            {!ok && !step.revealed && (
+              <>
+                <div>
+                  Your answer:{' '}
+                  <span lang={submitted === 'No answer' ? undefined : valueLang}>{submitted}</span>
+                </div>
+                <div>
+                  Correct answer: <span lang={valueLang}>{expected}</span>
+                </div>
                 {step.assisted && <div>Hint used.</div>}
               </>
             )}
@@ -75,17 +119,36 @@ export function StepResult({ step, announce = false, resolved = true }) {
 
 function HintText({ stepId, card }) {
   if (stepId === 'base') {
-    return `Base starts with ${Array.from(card.expectedBase || '')[0] || 'the same word'}.`;
+    const readingStart = Array.from(card.word?.reading || '')[0];
+    return readingStart
+      ? `Dictionary reading starts with「${readingStart}」.`
+      : `Base starts with ${Array.from(card.expectedBase || '')[0] || 'the same word'}.`;
   }
   if (stepId === 'group') {
-    return `Look at the word family: ${card.word.group === 'godan' ? 'the final kana shifts rows' : 'the pattern decides the ending'}.`;
+    const clue = groupRecognitionClue(card.word);
+    const trap = groupTrapText(card.word);
+    return (
+      [clue, trap].filter(Boolean).join(' ') || 'Check the dictionary ending and verb pattern.'
+    );
   }
-  return `Answer starts with ${Array.from(card.expectedAnswer || '')[0] || 'the target form'}.`;
+  const coach = stepCoachHint(card.word, card.typeId, '', false);
+  return (
+    coach?.text ||
+    `Answer starts with ${Array.from(card.expectedAnswer || '')[0] || 'the target form'}.`
+  );
 }
 
-export function FocusedGuideBanner({ focus, card, onExit }) {
+export function FocusedGuideBanner({
+  focus,
+  card,
+  onExit,
+  revealWord = true,
+  revealExpected = false,
+}) {
+  const [showExpected, setShowExpected] = useState(false);
+  const expectedVisible = revealExpected || showExpected;
   return (
-    <section className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-900/70 dark:bg-indigo-950/20">
+    <section className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-900/70 dark:bg-indigo-950/20">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="text-xs font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
@@ -100,7 +163,7 @@ export function FocusedGuideBanner({ focus, card, onExit }) {
                 ? `Form-to-form repair: ${card.sourceLabel} to ${card.targetLabel}.`
                 : 'Step through the same form from your Practice answer. Source: Dictionary Form.'
               : 'Step through the same form from the Learn lesson.'}
-            {focus.word?.dict ? (
+            {revealWord && focus.word?.dict ? (
               <>
                 {' '}
                 Current word:{' '}
@@ -120,17 +183,42 @@ export function FocusedGuideBanner({ focus, card, onExit }) {
                 <div className="text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
                   Your answer
                 </div>
-                <div className="mt-0.5 font-semibold text-stone-950 dark:text-stone-50">
+                <div
+                  lang={
+                    /[\u3040-\u30ff\u3400-\u9fff]/u.test(focus.submittedAnswer || '')
+                      ? 'ja'
+                      : undefined
+                  }
+                  className="mt-0.5 font-semibold text-stone-950 dark:text-stone-50"
+                >
                   {focus.submittedAnswer || '(empty)'}
                 </div>
               </div>
               <div className="rounded-lg border border-emerald-200 bg-white/75 px-3 py-2 dark:border-emerald-900/70 dark:bg-stone-950/35">
-                <div className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-                  Correct answer
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                    Correct answer
+                  </span>
+                  {!revealExpected && (
+                    <button
+                      type="button"
+                      onClick={() => setShowExpected((open) => !open)}
+                      aria-expanded={expectedVisible}
+                      className="text-xs font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
+                    >
+                      {expectedVisible ? 'Hide' : 'Peek'}
+                    </button>
+                  )}
                 </div>
-                <div lang="ja" className="mt-0.5 font-semibold text-stone-950 dark:text-stone-50">
-                  {card.expectedAnswer || focus.expectedAnswer}
-                </div>
+                {expectedVisible ? (
+                  <div lang="ja" className="mt-0.5 font-semibold text-stone-950 dark:text-stone-50">
+                    {card.expectedAnswer || focus.expectedAnswer}
+                  </div>
+                ) : (
+                  <div className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                    Hidden until Step 3 so you can build it yourself.
+                  </div>
+                )}
               </div>
             </div>
           ) : null}
@@ -138,7 +226,7 @@ export function FocusedGuideBanner({ focus, card, onExit }) {
         <button
           type="button"
           onClick={onExit}
-          className="inline-flex items-center justify-center rounded-lg border border-indigo-200 bg-white/80 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-white dark:border-indigo-800 dark:bg-stone-950/40 dark:text-indigo-300 dark:hover:bg-stone-900"
+          className="inline-flex min-h-10 items-center justify-center rounded-lg border border-indigo-200 bg-white/80 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-white dark:border-indigo-800 dark:bg-stone-950/40 dark:text-indigo-300 dark:hover:bg-stone-900"
         >
           Exit focus
         </button>
@@ -155,17 +243,25 @@ export default function GuideView() {
     guideFocus,
     practicePrefs,
     setState,
+    setTab,
     state,
     wordLists,
   } = useApp();
   const filteredWords = useMemo(
     () =>
-      filterWordsForStudyScope(allWords, { cards: state.cards }, practicePrefs, wordLists, {
-        builtInWords,
-      }),
-    [allWords, builtInWords, practicePrefs, state.cards, wordLists],
+      filterWordsForStudyScope(
+        allWords,
+        { cards: state.cards, reviewScope: state.reviewScope },
+        practicePrefs,
+        wordLists,
+        {
+          builtInWords,
+        },
+      ),
+    [allWords, builtInWords, practicePrefs, state.cards, state.reviewScope, wordLists],
   );
   const [activeGuideFocus, setActiveGuideFocus] = useState(null);
+  const [focusWordConsumed, setFocusWordConsumed] = useState(false);
   const [guideTargetType, setGuideTargetType] = useState('');
   const guideWords = useMemo(() => {
     const focusedWord = activeGuideFocus?.word || guideFocus?.word;
@@ -192,7 +288,9 @@ export default function GuideView() {
   const textInputRefs = useRef({});
   const groupChoicesRef = useRef(null);
   const continueButtonRef = useRef(null);
-  const recapRef = useRef(null);
+  const nextCardButtonRef = useRef(null);
+  const reviewingPriorStepRef = useRef(false);
+  const composingRef = useRef(false);
 
   const guideTypeOptions = useMemo(() => {
     const enabledTypes = state.enabledTypes?.length ? state.enabledTypes : EVERYDAY_TYPE_IDS;
@@ -207,18 +305,19 @@ export default function GuideView() {
   const guideCardOptions = useCallback(
     (options = {}) => {
       const focus = activeGuideFocus || guideFocus;
-      if (!focus?.word || !focus?.type) {
+      if (!focus?.type) {
         return guideTargetType ? { ...options, targetTypeId: guideTargetType } : options;
       }
+      const keepFocusedWord = !options.rotateWord && !focusWordConsumed && !!focus.word;
       return {
         ...options,
-        targetWord: focus.word,
+        ...(keepFocusedWord ? { targetWord: focus.word } : {}),
         targetTypeId: focus.type,
-        sourceTypeId: focus.sourceTypeId,
-        sourceForm: focus.sourceForm,
+        ...(focus.sourceTypeId ? { sourceTypeId: focus.sourceTypeId } : {}),
+        ...(keepFocusedWord && focus.sourceForm ? { sourceForm: focus.sourceForm } : {}),
       };
     },
-    [activeGuideFocus, guideFocus, guideTargetType],
+    [activeGuideFocus, focusWordConsumed, guideFocus, guideTargetType],
   );
 
   function resetForCard(nextCard) {
@@ -256,6 +355,7 @@ export default function GuideView() {
       if (focusedCard) {
         completedFocusRef.current = focusKey;
         setActiveGuideFocus({ ...guideFocus });
+        setFocusWordConsumed(false);
         setCompleted(0);
         setCorrect(0);
         resetForCard(focusedCard);
@@ -281,6 +381,7 @@ export default function GuideView() {
   ]);
 
   const guideStats = state.guide || {};
+  const diagnosticInsight = useMemo(() => buildGuideDiagnosticInsight(state.guide), [state.guide]);
   const groupOptions = card ? guideGroupOptions(card.word) : [];
   const activeStepResult = stepResults[activeStep] || null;
   const activeStepResolved = !!resolvedSteps[activeStep];
@@ -300,7 +401,11 @@ export default function GuideView() {
     if (!card) return;
     if (document.activeElement?.getAttribute('role') === 'tab') return;
     if (result) {
-      recapRef.current?.focus();
+      nextCardButtonRef.current?.focus();
+      return;
+    }
+    if (reviewingPriorStepRef.current) {
+      reviewingPriorStepRef.current = false;
       return;
     }
     if (activeStepResult && activeStepResolved) {
@@ -323,7 +428,7 @@ export default function GuideView() {
     markAssisted(stepId);
   }
 
-  function skipStep(stepId) {
+  function revealStep(stepId) {
     if (!card || result || stepResults[stepId]) return;
     const expected =
       stepId === 'base'
@@ -331,9 +436,12 @@ export default function GuideView() {
         : stepId === 'group'
           ? card.expectedGroup
           : card.expectedAnswer;
+    const baseResult = gradeGuideStep(card, stepId, expected, true);
     const revealedResult = {
-      ...gradeGuideStep(card, stepId, expected, true),
+      ...baseResult,
+      correct: false,
       submitted: '',
+      assisted: true,
       revealed: true,
     };
     markAssisted(stepId);
@@ -410,12 +518,15 @@ export default function GuideView() {
       setResult(null);
       return;
     }
+    const rotateWord = !!activeGuideFocus;
+    if (rotateWord && !focusWordConsumed) setFocusWordConsumed(true);
     resetForCard(
       buildGuideCard(
         guideWords,
         state,
         practicePrefs,
         guideCardOptions({
+          rotateWord,
           previousWord: card?.word,
           seed: Date.now(),
         }),
@@ -441,6 +552,7 @@ export default function GuideView() {
 
   function exitGuideFocus() {
     setActiveGuideFocus(null);
+    setFocusWordConsumed(false);
     completedFocusRef.current = '';
     setCompleted(0);
     setCorrect(0);
@@ -466,15 +578,36 @@ export default function GuideView() {
 
   if (!guideWords.length) {
     return (
-      <section className="rounded-xl border border-stone-200 bg-white p-6 text-center text-stone-600 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300">
-        No words or forms are active in the Practice map right now.
+      <section className="rounded-2xl border border-stone-200 bg-white p-6 text-center text-stone-600 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300">
+        <p className="font-medium text-stone-800 dark:text-stone-100">
+          No words or forms are active in the Practice map right now.
+        </p>
+        <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+          Enable a category in Practice or restore words in Tools to start a guided walkthrough.
+        </p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab?.('practice')}
+            className="min-h-10 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
+          >
+            Open Practice
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab?.('tools')}
+            className="min-h-10 rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+          >
+            Open Tools
+          </button>
+        </div>
       </section>
     );
   }
 
   if (sessionDone) {
     return (
-      <section className="space-y-4 rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900">
+      <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 dark:border-stone-800 dark:bg-stone-900">
         <div>
           <div className="text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
             Guide
@@ -484,43 +617,78 @@ export default function GuideView() {
           </h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40">
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40">
             <div className="text-xs text-stone-500">Cards</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{completed}</div>
           </div>
-          <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40">
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40">
             <div className="text-xs text-stone-500">Accuracy</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">
               {pct(correct, completed)}%
             </div>
+            <div className="mt-0.5 text-xs tabular-nums text-stone-500 dark:text-stone-400">
+              {correct} right / {completed} {completed === 1 ? 'attempt' : 'attempts'}
+            </div>
           </div>
-          <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40">
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40">
             <div className="text-xs text-stone-500">All-time Guide</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">
               {pct(guideStats.correct || 0, guideStats.attempted || 0)}%
             </div>
+            <div className="mt-0.5 text-xs tabular-nums text-stone-500 dark:text-stone-400">
+              {guideStats.correct || 0} right / {guideStats.attempted || 0}{' '}
+              {(guideStats.attempted || 0) === 1 ? 'attempt' : 'attempts'}
+            </div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={startNewSession}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-stone-800 px-4 py-2 text-sm font-semibold text-white transition hover:bg-stone-700 dark:bg-indigo-700 dark:hover:bg-indigo-600"
-        >
-          <IconRefresh className="h-4 w-4" />
-          Start new guided set
-        </button>
+        {diagnosticInsight && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-sm dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <div className="font-semibold text-indigo-900 dark:text-indigo-200">
+              {diagnosticInsight.message}
+            </div>
+            <div className="mt-0.5 text-xs text-stone-600 dark:text-stone-300">
+              {diagnosticInsight.detail}
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={startNewSession}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-stone-800 px-4 py-2 text-sm font-semibold text-white transition hover:bg-stone-700 dark:bg-indigo-700 dark:hover:bg-indigo-600"
+          >
+            <IconRefresh className="h-4 w-4" />
+            Start new guided set
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab?.('practice')}
+            className="inline-flex min-h-10 items-center justify-center rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+          >
+            Back to Practice
+          </button>
+        </div>
       </section>
     );
   }
 
   if (!card) return null;
+  const promptIsDictionary =
+    card.sourceForm === card.word.dict || card.sourceForm === card.expectedBase;
+  const showDictionarySubtitle = !!resolvedSteps.base || promptIsDictionary;
 
   return (
     <div className="space-y-4">
       {activeGuideFocus && (
-        <FocusedGuideBanner focus={activeGuideFocus} card={card} onExit={exitGuideFocus} />
+        <FocusedGuideBanner
+          focus={activeGuideFocus}
+          card={card}
+          onExit={exitGuideFocus}
+          revealWord={showDictionarySubtitle}
+          revealExpected={!!result || !!stepResults.answer}
+        />
       )}
-      <section className="rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900 sm:p-5">
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-900 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
@@ -538,7 +706,7 @@ export default function GuideView() {
                   aria-label="Practice form"
                   value={guideTargetType}
                   onChange={(event) => chooseGuideTarget(event.target.value)}
-                  className="min-h-9 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-sm font-semibold text-stone-800 outline-none transition focus:border-indigo-400 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                  className="min-h-9 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-sm font-semibold text-stone-800 transition focus:border-indigo-400 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
                 >
                   <option value="">Mixed from Practice</option>
                   {guideTypeOptions.map((type) => (
@@ -552,14 +720,14 @@ export default function GuideView() {
             <span
               aria-label={`Card ${currentCardNumber} of ${GUIDE_SESSION_TARGET}`}
               role="status"
-              className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold text-stone-600 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-300"
+              className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 font-semibold tabular-nums text-stone-600 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-300"
             >
+              <span className="sr-only">
+                Card {currentCardNumber} of {GUIDE_SESSION_TARGET}
+              </span>
               <span aria-hidden="true">
                 {currentCardNumber}/{GUIDE_SESSION_TARGET}
               </span>
-            </span>
-            <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200">
-              {card.targetLabel}
             </span>
           </div>
         </div>
@@ -567,20 +735,25 @@ export default function GuideView() {
 
       <form
         onSubmit={checkActiveStep}
-        className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-5"
+        className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-5"
       >
-        <div className="rounded-lg border border-stone-200 bg-stone-50 p-4 dark:border-stone-800 dark:bg-stone-950/40">
+        <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 dark:border-stone-800 dark:bg-stone-950/40">
           <div className="text-xs uppercase tracking-wider text-stone-500 dark:text-stone-400">
             Prompt
           </div>
           <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="text-3xl font-semibold text-stone-950 dark:text-stone-50">
-                <ScriptDisplay view={sourceView} word={card.word} type={card.sourceTypeId} />
+                <ScriptDisplay
+                  view={sourceView}
+                  word={card.word}
+                  type={card.sourceTypeId}
+                  colorHighlight={!!resolvedSteps.group}
+                />
               </div>
-              <div className="mt-1 text-sm text-stone-500 dark:text-stone-400">
+              <div className="mt-1 text-sm text-stone-600 dark:text-stone-400">
                 {[
-                  card.word.dict,
+                  showDictionarySubtitle && card.word.dict,
                   !hideEnglishMeaning && exerciseMeaningForWord(card.word),
                   card.sourceLabel,
                 ]
@@ -588,7 +761,7 @@ export default function GuideView() {
                   .join(' · ')}
               </div>
             </div>
-            <div className="text-sm font-semibold text-stone-700 dark:text-stone-200">
+            <div className="inline-flex items-center self-start rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-sm font-semibold text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200 sm:self-end">
               Make: {card.targetLabel}
             </div>
           </div>
@@ -604,7 +777,7 @@ export default function GuideView() {
               ? !stepResolved
                 ? 'Needs correction'
                 : stepResult.revealed
-                  ? 'With help'
+                  ? 'Revealed'
                   : stepResult.correct
                     ? 'Correct'
                     : 'Corrected'
@@ -615,13 +788,16 @@ export default function GuideView() {
                 type="button"
                 disabled={!enabled || !!result}
                 aria-current={activeStep === id ? 'step' : undefined}
-                onClick={() => setActiveStep(id)}
-                className={`rounded-lg border px-2 py-2 text-left text-xs transition ${
+                onClick={() => {
+                  if (stepResolved && id !== activeStep) reviewingPriorStepRef.current = true;
+                  setActiveStep(id);
+                }}
+                className={`min-h-11 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
                   activeStep === id
                     ? 'border-indigo-300 bg-indigo-50 text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100'
                     : enabled
                       ? 'border-stone-200 text-stone-700 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800'
-                      : 'border-stone-200 text-stone-400 opacity-60 dark:border-stone-800 dark:text-stone-600'
+                      : 'border-stone-200 text-stone-500 opacity-60 dark:border-stone-800 dark:text-stone-500'
                 }`}
               >
                 <span className="block font-semibold">
@@ -634,7 +810,9 @@ export default function GuideView() {
                     {groupOptions.find((option) => option.id === answers.group)?.label}
                   </span>
                 ) : answers[id] ? (
-                  <span className="mt-0.5 block truncate">{answers[id]}</span>
+                  <span lang="ja" className="mt-0.5 block truncate">
+                    {answers[id]}
+                  </span>
                 ) : null}
               </button>
             );
@@ -713,27 +891,46 @@ export default function GuideView() {
                         textInputRefs.current[activeStep] = node;
                       }}
                       value={answers[activeStep]}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({ ...prev, [activeStep]: e.target.value }))
-                      }
+                      onCompositionStart={() => {
+                        composingRef.current = true;
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const next =
+                          composingRef.current || e.nativeEvent?.isComposing
+                            ? raw
+                            : toKanaInputValue(raw);
+                        setAnswers((prev) => ({ ...prev, [activeStep]: next }));
+                      }}
+                      onCompositionEnd={(e) => {
+                        composingRef.current = false;
+                        const next = toKanaInputValue(e.currentTarget.value);
+                        setAnswers((prev) => ({ ...prev, [activeStep]: next }));
+                      }}
                       aria-label={activeStep === 'base' ? 'Plain form' : 'Final conjugation'}
                       aria-describedby={
                         activeStepResult ? `guide-${activeStep}-correction-guidance` : undefined
                       }
                       placeholder={
                         activeStepResult
-                          ? 'Type the correct answer'
+                          ? 'Type the correct answer (romaji or kana)...'
                           : activeStep === 'base'
-                            ? 'Dictionary/plain form'
-                            : 'Target conjugation'
+                            ? 'Type dictionary/plain form (romaji or kana)...'
+                            : 'Type target conjugation (romaji or kana)...'
                       }
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-lg text-stone-950 outline-none transition focus:border-indigo-400 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-50"
+                      lang="ja"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      enterKeyHint="done"
+                      spellCheck={false}
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-lg text-stone-950 transition focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-50"
                     />
                   </label>
                 )}
 
                 {!activeStepResult && (
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2.5 flex gap-2">
                     <button
                       type="button"
                       onClick={() => revealHint(activeStep)}
@@ -744,29 +941,33 @@ export default function GuideView() {
                             ? 'final answer'
                             : 'plain form'
                       } step`}
-                      className="rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-600 transition hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800"
+                      className="min-h-10 rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-600 transition hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800"
                     >
                       Hint
                     </button>
                     <button
                       type="button"
-                      onClick={() => skipStep(activeStep)}
-                      aria-label={`Skip ${
+                      onClick={() => revealStep(activeStep)}
+                      aria-label={`Reveal ${
                         activeStep === 'group'
                           ? 'word group'
                           : activeStep === 'answer'
                             ? 'final answer'
                             : 'plain form'
                       } step`}
-                      className="rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-600 transition hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800"
+                      className="min-h-10 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200 dark:hover:bg-amber-950/50"
                     >
-                      Skip
+                      Reveal
                     </button>
                   </div>
                 )}
 
                 {hintedSteps[activeStep] && !activeStepResult && (
-                  <div className="mt-2 text-xs text-stone-500">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-stone-700 dark:border-indigo-900/50 dark:bg-indigo-950/20 dark:text-stone-300"
+                  >
                     <HintText stepId={activeStep} card={card} />
                   </div>
                 )}
@@ -797,21 +998,21 @@ export default function GuideView() {
 
             {activeStepResolved && (
               <div className="mt-3 space-y-2">
-                {!activeStepResult.correct && (
+                {!activeStepResult.correct && !activeStepResult.revealed && (
                   <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
                     Correction complete. The original miss stays in your Guide history.
                   </p>
                 )}
                 {activeStepResult.revealed && (
-                  <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                    Answer copied. This step is recorded as completed with help.
+                  <p className="text-sm font-medium text-amber-800 dark:text-amber-300">
+                    Answer copied. This step stays recorded as missed in your Guide history.
                   </p>
                 )}
                 <button
                   ref={continueButtonRef}
                   type="button"
                   onClick={() => continueFromStep(activeStep)}
-                  className="w-full rounded-lg bg-stone-800 px-3 py-2 text-sm font-semibold text-white transition hover:bg-stone-700 dark:bg-indigo-700 dark:hover:bg-indigo-600"
+                  className="min-h-10 w-full rounded-lg bg-stone-800 px-3 py-2 text-sm font-semibold text-white transition hover:bg-stone-700 dark:bg-indigo-700 dark:hover:bg-indigo-600"
                 >
                   {activeStepMeta.nextLabel}
                 </button>
@@ -819,12 +1020,7 @@ export default function GuideView() {
             )}
           </section>
         ) : (
-          <section
-            ref={recapRef}
-            tabIndex={-1}
-            aria-labelledby="guide-card-complete-heading"
-            className="mt-4 space-y-3 outline-none"
-          >
+          <section aria-labelledby="guide-card-complete-heading" className="mt-4 space-y-3">
             <div>
               <h3
                 id="guide-card-complete-heading"
@@ -842,18 +1038,37 @@ export default function GuideView() {
               ))}
             </div>
             <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-sm text-stone-700 dark:border-stone-800 dark:bg-stone-950/40 dark:text-stone-200">
-              <span className="font-semibold">Path:</span> {card.expectedBase} {' -> '}{' '}
-              {result.steps.group.expectedLabel} {' -> '} {card.expectedAnswer}
+              <span className="font-semibold">Path:</span>{' '}
+              <span lang="ja">{card.expectedBase}</span> → {result.steps.group.expectedLabel} →{' '}
+              <span lang="ja">{card.expectedAnswer}</span>
               {result.assisted ? ' · assisted' : ''}
             </div>
-            <div className="flex justify-end">
+            {diagnosticInsight && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/20 dark:text-indigo-200">
+                <span className="font-semibold">Pattern note: </span>
+                {diagnosticInsight.message}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {activeGuideFocus && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTab?.(activeGuideFocus.source === 'learn' ? 'learn' : 'practice')
+                  }
+                  className="inline-flex min-h-10 items-center justify-center rounded-xl border border-stone-200 px-4 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
+                >
+                  {activeGuideFocus.source === 'learn' ? 'Back to Learn' : 'Back to Practice'}
+                </button>
+              )}
               <button
+                ref={nextCardButtonRef}
                 type="button"
                 onClick={nextCard}
                 className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-stone-800 px-4 py-2 text-sm font-semibold text-white transition hover:bg-stone-700 dark:bg-indigo-700 dark:hover:bg-indigo-600"
               >
                 <IconSpark className="h-4 w-4" />
-                Next card
+                {activeGuideFocus ? 'Next word (same form)' : 'Next card'}
               </button>
             </div>
           </section>

@@ -18,9 +18,9 @@ function statsWith(answers) {
   );
 }
 
-async function seedLearner(page, practiceStats) {
+async function seedLearner(page, practiceStats, categoryId = 'core-forms') {
   await page.addInitScript(
-    ({ key, practiceStats }) => {
+    ({ key, practiceStats, categoryId }) => {
       localStorage.setItem(
         key,
         JSON.stringify({
@@ -30,10 +30,8 @@ async function seedLearner(page, practiceStats) {
             practiceStats,
             enabledTypes: ['plain-past'],
             practiceSelection: {
-              version: 2,
-              selectedCategoryIds: ['core-forms'],
-              selectedTypeIdsByCategory: { 'core-forms': ['plain-past'] },
-              filters: { time: 'all', polarity: 'all', style: 'all' },
+              version: 3,
+              selectedCategoryIds: [categoryId],
             },
           },
           customVerbs: [],
@@ -50,7 +48,7 @@ async function seedLearner(page, practiceStats) {
         }),
       );
     },
-    { key: STORAGE_KEY, practiceStats },
+    { key: STORAGE_KEY, practiceStats, categoryId },
   );
   await page.goto('./');
 }
@@ -84,8 +82,9 @@ test('Stats places a recent-miss action above the chart before any topic qualifi
     ]),
   );
   await page.locator('nav').getByRole('tab', { name: 'Stats', exact: true }).click();
-  const action = page.getByRole('button', { name: 'Practice Volitional', exact: true });
-  await expect(action).toContainText('recent misses');
+  const card = page.getByRole('region', { name: 'Recommended next step', exact: true });
+  const action = card.getByRole('button', { name: 'Practice Volitional', exact: true });
+  await expect(card).toContainText('recent misses');
   const actionBox = await action.boundingBox();
   const chartBox = await page.getByText('Accuracy over the last 14 days').boundingBox();
   if (!actionBox || !chartBox)
@@ -101,13 +100,16 @@ test('Stats explains the single eligible 80 percent topic recommendation', async
   await seedLearner(
     page,
     statsWith(
-      Array.from({ length: 5 }, (_, index) => ({ typeId: 'adj-sou', correct: index !== 0 })),
+      Array.from({ length: 5 }, (_, index) => ({ typeId: 'adj-adverb', correct: index !== 0 })),
     ),
   );
   await page.locator('nav').getByRole('tab', { name: 'Stats', exact: true }).click();
-  const action = page.getByRole('button', { name: 'Practice Adjective Patterns', exact: true });
-  await expect(action).toContainText('80% right across 5 attempts');
-  await expect(action).toContainText('only topic with at least 3 attempts');
+  const card = page.getByRole('region', { name: 'Recommended next step', exact: true });
+  await expect(
+    card.getByRole('button', { name: 'Practice Adjective Connectors', exact: true }),
+  ).toBeVisible();
+  await expect(card).toContainText('80% right across 5 attempts');
+  await expect(card).toContainText('only Practice topic with at least 3 attempts');
 });
 
 test('Ending Lab and Groups qualify sparse results and retain their answer counts', async ({
@@ -147,7 +149,7 @@ test('Ending Lab and Groups qualify sparse results and retain their answer count
 });
 
 test('Rush withholds untouched kana slots and resets them for each round', async ({ page }) => {
-  await seedLearner(page);
+  await seedLearner(page, undefined, 'potential');
   await page.locator('nav').getByRole('tab', { name: 'Drills', exact: true }).click();
   await page.getByRole('tab', { name: /^Rush/ }).click();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
@@ -165,7 +167,7 @@ test('Rush withholds untouched kana slots and resets them for each round', async
   await expect(meter).toContainText('Kana 1 does not match yet.');
   await answer.fill('');
   await expect(meter).toHaveCount(0);
-  await answer.fill('tabeta');
+  await answer.fill('taberareru');
   await expect(page.getByText('Correct', { exact: true })).toBeVisible();
   await expect(answer).toHaveValue('');
   await expect(answer).toBeEnabled();

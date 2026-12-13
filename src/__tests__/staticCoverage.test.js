@@ -125,7 +125,7 @@ describe('static coverage configuration', () => {
 
     expect(budget).toContain('EAGER_CRITICAL_GZIP_KB');
     expect(budget).toContain('PRECACHE_GZIP_KB');
-    expect(budget).toContain('TOTAL_GZIP_KB = 330');
+    expect(budget).toContain('TOTAL_GZIP_KB = 345');
     expect(budget).toContain('MAX_CHUNK_GZIP_KB');
     expect(budget).toContain("'EAGER/CRITICAL'");
     expect(budget).toContain("'PRECACHE'");

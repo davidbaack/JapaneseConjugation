@@ -63,8 +63,11 @@ describe('StatsDashboard', () => {
     const onPracticeTopic = vi.fn();
     render(<StatsDashboard state={state} onPracticeTopic={onPracticeTopic} />);
 
-    const recommendation = screen.getByRole('button', { name: 'Practice Volitional' });
-    expect(within(recommendation).getByText(/recent misses/)).toBeTruthy();
+    const recommendationCard = screen.getByRole('region', { name: 'Recommended next step' });
+    const recommendation = within(recommendationCard).getByRole('button', {
+      name: 'Practice Volitional',
+    });
+    expect(within(recommendationCard).getByText(/recent misses/)).toBeTruthy();
     expect(screen.getByText('Revisit a recent miss')).toBeTruthy();
     expect(screen.queryByText('Worth another look')).toBeNull();
     fireEvent.click(recommendation);
@@ -94,32 +97,40 @@ describe('StatsDashboard', () => {
 
   it('explains why the only rated topic is both strongest and recommended', () => {
     const state = defaultState();
-    for (let index = 0; index < 5; index += 1) answer(state, 'adj-sou', index !== 0, index);
+    for (let index = 0; index < 5; index += 1) answer(state, 'adj-adverb', index !== 0, index);
     const onPracticeTopic = vi.fn();
     render(<StatsDashboard state={state} onPracticeTopic={onPracticeTopic} />);
 
-    const recommendation = screen.getByRole('button', { name: 'Practice Adjective Patterns' });
-    expect(within(recommendation).getByText(/only topic with at least 3 attempts/)).toBeTruthy();
-    expect(within(recommendation).getByText(/80% right across 5 attempts/)).toBeTruthy();
+    const recommendationCard = screen.getByRole('region', { name: 'Recommended next step' });
+    const recommendation = within(recommendationCard).getByRole('button', {
+      name: 'Practice Adjective Connectors',
+    });
+    expect(
+      within(recommendationCard).getByText(/only Practice topic with at least 3 attempts/),
+    ).toBeTruthy();
+    expect(within(recommendationCard).getByText(/80% right across 5 attempts/)).toBeTruthy();
     expect(screen.getByText('80% right · 5 attempts')).toBeTruthy();
-    expect(screen.queryByText(/lowest-accuracy topic/)).toBeNull();
+    expect(screen.queryByText(/lowest-accuracy Practice topic/)).toBeNull();
     fireEvent.click(recommendation);
-    expect(onPracticeTopic).toHaveBeenCalledWith('adjective-patterns');
+    expect(onPracticeTopic).toHaveBeenCalledWith('adjective-connectors');
   });
 
   it('keeps the three-attempt threshold and recommends the lowest eligible accuracy', () => {
     const state = defaultState();
     let index = 0;
     for (const correct of [true, true, true]) answer(state, 'volitional', correct, index++);
-    for (const correct of [true, false, true]) answer(state, 'adj-sou', correct, index++);
+    for (const correct of [true, false, true]) answer(state, 'adj-adverb', correct, index++);
     for (const correct of [false, false]) answer(state, 'potential', correct, index++);
     const onPracticeTopic = vi.fn();
     render(<StatsDashboard state={state} onPracticeTopic={onPracticeTopic} />);
 
-    const recommendation = screen.getByRole('button', { name: 'Practice Adjective Patterns' });
-    expect(within(recommendation).getByText(/lowest-accuracy topic/)).toBeTruthy();
+    const recommendationCard = screen.getByRole('region', { name: 'Recommended next step' });
+    const recommendation = within(recommendationCard).getByRole('button', {
+      name: 'Practice Adjective Connectors',
+    });
+    expect(within(recommendationCard).getByText(/lowest-accuracy Practice topic/)).toBeTruthy();
     fireEvent.click(recommendation);
-    expect(onPracticeTopic).toHaveBeenCalledWith('adjective-patterns');
+    expect(onPracticeTopic).toHaveBeenCalledWith('adjective-connectors');
   });
 
   it('uses singular attempt copy for a single answer', () => {

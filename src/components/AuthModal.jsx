@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap.js';
 
 export default function AuthModal({
@@ -18,6 +18,28 @@ export default function AuthModal({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const closeTimerRef = useRef(null);
+
+  // Clear sensitive passwords and transient status messages when dismissed while
+  // retaining the typed email address for convenient retry.
+  useEffect(() => {
+    if (!isOpen) {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      setPassword('');
+      setConfirmPassword('');
+      setErrorMsg('');
+      setSuccessMsg('');
+    }
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [isOpen]);
 
   // Esc-to-close, focus trap, and focus restoration (shared modal a11y).
   const dialogRef = useFocusTrap({ isOpen, onClose, returnFocusRef });
@@ -54,7 +76,8 @@ export default function AuthModal({
 
         if (data.session) {
           setSuccessMsg('Account created and logged in!');
-          setTimeout(() => {
+          closeTimerRef.current = setTimeout(() => {
+            closeTimerRef.current = null;
             onClose();
           }, 1500);
         } else {
@@ -67,7 +90,8 @@ export default function AuthModal({
         });
         if (error) throw error;
         setSuccessMsg('Signed in successfully!');
-        setTimeout(() => {
+        closeTimerRef.current = setTimeout(() => {
+          closeTimerRef.current = null;
           onClose();
         }, 1200);
       }
@@ -116,10 +140,10 @@ export default function AuthModal({
         aria-modal="true"
         aria-labelledby="auth-modal-title"
         tabIndex={-1}
-        className="relative w-full max-w-md bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl shadow-xl overflow-hidden z-10 flex flex-col transition-colors duration-200 focus:outline-none"
+        className="relative z-10 flex max-h-[90dvh] w-full max-w-md flex-col overflow-y-auto rounded-2xl border border-stone-200 bg-stone-50 shadow-xl transition-colors duration-200 focus:outline-none dark:border-stone-800 dark:bg-stone-900"
       >
         {/* Header */}
-        <div className="px-5 pt-5 pb-3 flex items-center justify-between border-b border-stone-200 dark:border-stone-800">
+        <div className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-stone-200 dark:border-stone-800">
           <h2
             id="auth-modal-title"
             className="text-base font-semibold text-stone-900 dark:text-stone-100"
@@ -127,11 +151,19 @@ export default function AuthModal({
             {isSignUp ? 'Create Katachiya Account' : 'Sign In to Katachiya'}
           </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 p-1 rounded-lg transition"
+            className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-stone-600 transition hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100"
             aria-label="Close modal"
           >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg
+              aria-hidden="true"
+              focusable="false"
+              className="w-5 h-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -202,7 +234,7 @@ export default function AuthModal({
                 disabled={loading}
                 className="w-full flex items-center justify-center gap-3 px-4 py-2.5 bg-white dark:bg-stone-950 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900 rounded-xl text-sm font-medium text-stone-700 dark:text-stone-300 transition duration-150 disabled:opacity-50"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
+                <svg aria-hidden="true" focusable="false" className="w-4 h-4" viewBox="0 0 24 24">
                   <path
                     fill="#4285F4"
                     d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -245,7 +277,7 @@ export default function AuthModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40"
                   />
                 </div>
                 <div>
@@ -260,7 +292,7 @@ export default function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40"
                   />
                 </div>
 
@@ -280,7 +312,7 @@ export default function AuthModal({
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus:outline-none"
+                      className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40"
                     />
                   </div>
                 )}
@@ -293,6 +325,8 @@ export default function AuthModal({
                   {loading ? (
                     <span className="flex items-center justify-center gap-2">
                       <svg
+                        aria-hidden="true"
+                        focusable="false"
                         className="motion-safe:animate-spin h-4 w-4 text-white"
                         viewBox="0 0 24 24"
                         fill="none"
@@ -327,6 +361,7 @@ export default function AuthModal({
                   <span>
                     Already have an account?{' '}
                     <button
+                      type="button"
                       onClick={() => {
                         setIsSignUp(false);
                         setErrorMsg('');
@@ -341,6 +376,7 @@ export default function AuthModal({
                   <span>
                     Don't have an account?{' '}
                     <button
+                      type="button"
                       onClick={() => {
                         setIsSignUp(true);
                         setErrorMsg('');

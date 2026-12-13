@@ -49,6 +49,7 @@ import {
 } from '../utils/practiceSelection.js';
 import { PRACTICE_CATEGORIES } from '../data/practiceTaxonomy.js';
 
+const REGULAR_FORM_TYPE_IDS = PRACTICE_CATEGORIES.flatMap(({ typeIds }) => typeIds);
 const CORE_FORM_TYPE_IDS = PRACTICE_CATEGORIES.find(
   (category) => category.id === 'core-forms',
 ).typeIds;
@@ -490,7 +491,7 @@ describe('mergeState', () => {
     const allTypeIds = ALL_CARD_TYPES.map((t) => t.id);
     const practiceSelection = practiceSelectionForTypeIds(allTypeIds, defaultPracticeSelection());
     const state = mergeState({ schemaVersion: SRS_SCHEMA_VERSION, practiceSelection }, null);
-    expect(new Set(state.enabledTypes)).toEqual(new Set(allTypeIds));
+    expect(new Set(state.enabledTypes)).toEqual(new Set(REGULAR_FORM_TYPE_IDS));
     expect(state.enabledTypes).not.toContain('masu-stem');
   });
 
@@ -508,17 +509,25 @@ describe('mergeState', () => {
       null,
     );
 
-    expect(state.enabledTypes).toEqual(['plain-past', 'adj-plain-past']);
+    expect(state.enabledTypes).toEqual([
+      ...CORE_FORM_TYPE_IDS,
+      ...PRACTICE_CATEGORIES.find(({ id }) => id === 'adjectives').typeIds,
+    ]);
   });
 
-  it('hydrates a persisted topic selection and its exact-form refinements', () => {
+  it('hydrates the category selected by a topic launch', () => {
     const practiceSelection = practiceSelectionForTypeIds(
       ['conditional-tara', 'conditional-nara'],
       practiceSelectionForTopic('conditional'),
     );
     const state = mergeState({ schemaVersion: SRS_SCHEMA_VERSION, practiceSelection }, null);
-    expect(state.practiceSelection.selectedCategoryIds).toEqual(['conditions-guesses']);
-    expect(state.enabledTypes).toEqual(['conditional-tara', 'conditional-nara']);
+    expect(state.practiceSelection.selectedCategoryIds).toEqual(['conditionals']);
+    expect(state.enabledTypes).toEqual([
+      'conditional-tara',
+      'negative-conditional-tara',
+      'conditional-ba',
+      'negative-conditional-ba',
+    ]);
   });
 
   it('preserves saved cards from the current SRS schema', () => {
@@ -616,7 +625,7 @@ describe('mergeCloudState', () => {
         practiceSelection: practiceSelectionForTypeIds(allTypeIds),
       },
     );
-    expect(new Set(merged.enabledTypes)).toEqual(new Set(allTypeIds));
+    expect(new Set(merged.enabledTypes)).toEqual(new Set(REGULAR_FORM_TYPE_IDS));
   });
 
   it('merges reading source-form stats when choosing the newer SRS card', () => {
@@ -1402,6 +1411,114 @@ describe('word-form SRS selection', () => {
     expect(card.type).toBe('dictionary');
     expect(card.sourceType).toBe('plain-past');
     expect(card.selectionReason).toBe('Strengthening Plain Past');
+  });
+
+  it('uses the category meter before comparing individual forms in regular Practice', () => {
+    const state = defaultState();
+    for (const typeId of CORE_FORM_TYPE_IDS) {
+      state.cards[cardIdFor(TABERU, typeId)] =
+        typeId === 'plain-past' ? { correct: 0, incorrect: 100 } : { correct: 100, incorrect: 0 };
+    }
+    state.cards[cardIdFor(TABERU, 'te-form')] = { correct: 0, incorrect: 2 };
+    const types = ['plain-past', 'te-form'];
+    expect(selectNext(state, [TABERU], types, null).type).toBe('plain-past');
+    expect(
+      selectNext(state, [TABERU], types, null, DEFAULT_PREFS, null, {
+        preferWeakestCategory: true,
+      }).type,
+    ).toBe('te-form');
+  });
+
+  it.each(['reviewed', 'fresh', 'recent'])(
+    'rotates out of the weakest category after three cards when the alternative is %s',
+    (alternative) => {
+      const weakType = 'potential';
+      const otherType = 'plain-past';
+      const words = [TABERU, KAKU, YOMU, KAU];
+      const recentRun = words.slice(0, 3).map((word) => cardIdFor(word, weakType));
+      const otherId = cardIdFor(KAU, otherType);
+      const state = defaultState();
+      for (const word of words) {
+        state.cards[cardIdFor(word, weakType)] = { correct: 0, incorrect: 10 };
+      }
+      if (alternative !== 'fresh') state.cards[otherId] = { correct: 20, incorrect: 0 };
+
+      const types = [weakType, otherType];
+      const candidates = buildRuleCandidates(words, types, DEFAULT_PREFS).map((entry) =>
+        entry.rule.type === otherType ? { ...entry, candidates: [KAU] } : entry,
+      );
+      const selectAfter = (recentCardIds) =>
+        selectNext(state, words, types, recentCardIds[0], DEFAULT_PREFS, candidates, {
+          preferWeakestCategory: true,
+          recentCardIds,
+        });
+
+      expect(selectAfter(recentRun.slice(0, 2)).type).toBe(weakType);
+      const history = alternative === 'recent' ? [...recentRun, otherId] : recentRun;
+      expect(selectAfter(history).id).toBe(otherId);
+      expect(
+        selectNext(state, words, [weakType], recentRun[0], DEFAULT_PREFS, null, {
+          preferWeakestCategory: true,
+          recentCardIds: recentRun,
+        }).id,
+      ).toBe(cardIdFor(KAU, weakType));
+    },
+  );
+
+  it('rotates ordinary repeats before comparing category strength', () => {
+    const state = defaultState();
+    const lastCardId = cardIdFor(TABERU, 'potential');
+    state.cards[lastCardId] = { correct: 1, incorrect: 2 };
+    const card = selectNext(
+      state,
+      [TABERU, KAKU],
+      ['potential', 'plain-past'],
+      lastCardId,
+      DEFAULT_PREFS,
+      null,
+      { preferWeakestCategory: true },
+    );
+    expect(card.type).toBe('plain-past');
+  });
+
+  it('defers a same-form retry at the limit and keeps another-form retry first', () => {
+    const recentCardIds = [TABERU, KAKU, YOMU].map((word) => cardIdFor(word, 'potential'));
+    const sameFormRetry = cardIdFor(KAU, 'potential');
+    const otherForm = cardIdFor(KAU, 'plain-past');
+    const state = defaultState();
+    state.retryQueue = [sameFormRetry];
+    const selectWith = (types, history = recentCardIds) =>
+      selectNext(state, [TABERU, KAKU, YOMU, KAU], types, history[0], DEFAULT_PREFS, null, {
+        preferWeakestCategory: true,
+        recentCardIds: history,
+      });
+
+    const types = ['potential', 'plain-past'];
+    expect(selectWith(types, recentCardIds.slice(0, 2)).id).toBe(sameFormRetry);
+    expect(selectWith(types).type).toBe('plain-past');
+    expect(selectWith(['potential']).id).toBe(sameFormRetry);
+    state.retryQueue = [sameFormRetry, otherForm];
+    expect(selectWith(types)).toMatchObject({ id: otherForm, selectionBucket: 'retry' });
+  });
+
+  it('rotates forms when the soft pacing fallback introduces a fresh card', () => {
+    const state = defaultState();
+    const introducedDate = localDateKey();
+    for (let i = 0; i < freshCardLimit(); i += 1) {
+      state.cards[`outside-scope-${i}|potential`] = { correct: 0, incorrect: 10, introducedDate };
+    }
+    const recentCardIds = [TABERU, KAKU, YOMU].map((word) => cardIdFor(word, 'potential'));
+    const select = (types) =>
+      selectNext(state, [TABERU, KAKU, YOMU, KAU], types, recentCardIds[0], DEFAULT_PREFS, null, {
+        preferWeakestCategory: true,
+        recentCardIds,
+      });
+
+    expect(select(['potential', 'plain-past'])).toMatchObject({
+      type: 'plain-past',
+      selectionBucket: 'fresh',
+    });
+    expect(select(['potential']).id).toBe(cardIdFor(KAU, 'potential'));
   });
 
   it('keeps reading practice available for one word with multiple source forms', () => {
