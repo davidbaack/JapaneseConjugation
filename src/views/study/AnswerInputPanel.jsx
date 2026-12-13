@@ -40,8 +40,9 @@ export function PracticeAnswerTip({
   } else {
     tip = (
       <>
-        Type romaji like <span className="font-mono">tabeta</span>, use kana{' '}
-        <span lang="ja">たべた</span>, or press Esc to skip without penalty.
+        Type romaji like <span className="font-mono">tabeta</span>, kana like{' '}
+        <span lang="ja">たべた</span>, or kanji like <span lang="ja">食べた</span>. Press Esc to
+        skip without penalty.
       </>
     );
   }
@@ -210,6 +211,18 @@ export function AnswerInputPanel({
     !reverseDrill &&
     !minimalPairSetForCurrent;
   const answerLabel = fillOnlyBlank ? 'Fill only the blank' : 'Answer';
+
+  function handleAnswerKeyDown(event) {
+    const { isComposing, keyCode } = event.nativeEvent;
+    if (answerComposingRef.current || isComposing || keyCode === 229) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (answer.trim()) submit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      skipCurrent();
+    }
+  }
 
   // Keyboard shortcuts for Choose (1–4, Esc) and Self-check (Space/Enter, 1/2, Esc).
   useEffect(() => {
@@ -657,15 +670,7 @@ export function AnswerInputPanel({
                   trackKanaMistake: kanaMatchDisplay !== 'none',
                 })
               }
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (answer.trim()) submit();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  skipCurrent();
-                }
-              }}
+              onKeyDown={handleAnswerKeyDown}
               placeholder={reverseDrill ? 'Type dictionary form...' : 'Type romaji or kana...'}
               className={answerInputClassName}
               lang="ja"
@@ -761,15 +766,7 @@ export function AnswerInputPanel({
                     trackKanaMistake: liveKanaHelpEnabled,
                   })
                 }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (answer.trim()) submit();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    skipCurrent();
-                  }
-                }}
+                onKeyDown={handleAnswerKeyDown}
                 placeholder={reverseDrill ? 'Type dictionary form...' : 'Type romaji or kana...'}
                 className={answerInputClassName}
                 lang="ja"
