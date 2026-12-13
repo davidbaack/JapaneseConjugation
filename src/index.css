@@ -1,10 +1,30 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "./";
+@source "../index.html";
+@source not "./__tests__";
+@source not "./__mocks__";
+@source not "./typechecks";
 
 @custom-variant dark (&:is(.theme-dark, .theme-dark *));
 
-body {
-  background: #fafaf9;
-  margin: 0;
+@layer base {
+  body {
+    background: #fafaf9;
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
+  }
 }
 
 body.theme-light {
@@ -21,75 +41,88 @@ rt[data-reading]::before {
   content: attr(data-reading);
 }
 
-.theme-dark .bg-stone-50 {
-  background: #11100f !important;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.theme-dark .bg-white {
-  background: #1c1917 !important;
+/* Legacy dark-mode fallbacks only for elements that omit explicit dark:* utilities. */
+.theme-dark .bg-stone-50:not([class*='dark:bg-']) {
+  background: #11100f;
 }
 
-.theme-dark .bg-stone-100 {
-  background: #292524 !important;
+.theme-dark .bg-white:not([class*='dark:bg-']) {
+  background: #1c1917;
 }
 
-.theme-dark .bg-stone-200 {
-  background: #3f3a36 !important;
+.theme-dark .bg-stone-100:not([class*='dark:bg-']) {
+  background: #292524;
 }
 
-.theme-dark .bg-indigo-50 {
-  background: #24213a !important;
+.theme-dark .bg-stone-200:not([class*='dark:bg-']) {
+  background: #3f3a36;
 }
 
-.theme-dark .bg-amber-50 {
-  background: #2b2112 !important;
+.theme-dark .bg-indigo-50:not([class*='dark:bg-']) {
+  background: #24213a;
 }
 
-.theme-dark .bg-emerald-50 {
-  background: #10261e !important;
+.theme-dark .bg-amber-50:not([class*='dark:bg-']) {
+  background: #2b2112;
 }
 
-.theme-dark .bg-rose-50 {
-  background: #2b1518 !important;
+.theme-dark .bg-emerald-50:not([class*='dark:bg-']) {
+  background: #10261e;
 }
 
-.theme-dark .text-stone-800,
-.theme-dark .text-stone-700 {
-  color: #f5f5f4 !important;
+.theme-dark .bg-rose-50:not([class*='dark:bg-']) {
+  background: #2b1518;
 }
 
-.theme-dark .text-stone-600 {
-  color: #d6d3d1 !important;
+.theme-dark .text-stone-800:not([class*='dark:text-']),
+.theme-dark .text-stone-700:not([class*='dark:text-']) {
+  color: #f5f5f4;
 }
 
-.theme-dark .text-stone-500 {
-  color: #a8a29e !important;
+.theme-dark .text-stone-600:not([class*='dark:text-']) {
+  color: #d6d3d1;
 }
 
-.theme-dark .text-stone-400 {
-  color: #78716c !important;
+.theme-dark .text-stone-500:not([class*='dark:text-']),
+.theme-dark .text-stone-400:not([class*='dark:text-']) {
+  color: #a8a29e;
 }
 
-.theme-dark .border-stone-100 {
-  border-color: #292524 !important;
+.theme-dark .border-stone-100:not([class*='dark:border-']) {
+  border-color: #292524;
 }
 
-.theme-dark .border-stone-200,
-.theme-dark .border-stone-300 {
-  border-color: #44403c !important;
+.theme-dark .border-stone-200:not([class*='dark:border-']),
+.theme-dark .border-stone-300:not([class*='dark:border-']) {
+  border-color: #44403c;
 }
 
-.theme-dark input,
-.theme-dark select,
-.theme-dark textarea {
-  background: #141312 !important;
-  color: #f5f5f4 !important;
-  border-color: #44403c !important;
+.theme-dark :is(input, select, textarea):not([class*='dark:bg-']) {
+  background: #141312;
+}
+
+.theme-dark :is(input, select, textarea):not([class*='dark:text-']) {
+  color: #f5f5f4;
+}
+
+.theme-dark :is(input, select, textarea):not([class*='dark:border-']) {
+  border-color: #44403c;
 }
 
 .theme-dark input::placeholder,
 .theme-dark textarea::placeholder {
-  color: #78716c !important;
+  color: #a8a29e;
 }
 
 .theme-dark option,
@@ -98,17 +131,17 @@ rt[data-reading]::before {
   color: #f5f5f4;
 }
 
-.theme-dark .hover\:bg-stone-50:hover,
-.theme-dark .hover\:bg-stone-100:hover {
-  background: #292524 !important;
+.theme-dark .hover\:bg-stone-50:not([class*='dark:hover:bg-']):hover,
+.theme-dark .hover\:bg-stone-100:not([class*='dark:hover:bg-']):hover {
+  background: #292524;
 }
 
-.theme-dark .hover\:border-stone-300:hover {
-  border-color: #57534e !important;
+.theme-dark .hover\:border-stone-300:not([class*='dark:hover:border-']):hover {
+  border-color: #57534e;
 }
 
 .theme-dark .divide-stone-50 > * + * {
-  border-color: #292524 !important;
+  border-color: #292524;
 }
 
 .theme-dark audio {

@@ -96,7 +96,14 @@ describe('startReviewRecommendation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'start recommendation' }));
 
     await waitFor(() =>
-      expect(JSON.parse(screen.getByTestId('enabled-types').textContent)).toEqual(['te-form']),
+      expect(JSON.parse(screen.getByTestId('enabled-types').textContent)).toEqual([
+        'te-form',
+        'negative-te-connective',
+        'negative-te',
+        'progressive',
+        'request-kudasai',
+        'negative-request',
+      ]),
     );
     expect(screen.getByTestId('study-focus').textContent).toBe('null');
   });

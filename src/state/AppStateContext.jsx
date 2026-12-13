@@ -41,9 +41,15 @@ import {
   withLearnerStorageLock,
 } from '../utils/localPersistence.js';
 import { validateLearnerBundle } from '../utils/learnerStateValidation.js';
+import {
+  admitLearnerSnapshot,
+  assertRestoreCanStart,
+  assertRestorePreparationCurrent,
+  ownsPersistenceOperation,
+} from '../utils/persistenceContracts.js';
 import { DEFAULT_PREFS, STORAGE_KEY } from '../data/defaults.js';
 import { getJapaneseVoices } from '../utils/speech.js';
-import { mergePracticePrefs } from '../utils/display.js';
+import { mergePracticePrefs } from '../utils/practicePrefs.js';
 import { STARTER_VERBS, STARTER_ADJECTIVES } from '../data/starterWords.js';
 import { loadVerbLexicon } from '../data/verbLexicon.js';
 import * as supabaseClientModule from '../utils/supabase.js';
@@ -60,11 +66,13 @@ import {
   upsertReviewRecommendationState,
 } from '../utils/reviewScope.js';
 import {
-  effectiveTypeIdsForPracticeSelection,
   practiceSelectionForTopic,
   practiceSelectionForTypeIds,
   updateStatePracticeSelection,
 } from '../utils/practiceSelection.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
+import { FORM_GROUPS } from '../data/conjugationTypes.js';
+import { isTypeCompatible } from '../utils/conjugator.js';
 import { reconcileDerivedProgressState } from '../utils/derivedProgress.js';
 
 // Centralized global app state (improvement #6). All the practice/customs/prefs
@@ -130,10 +138,13 @@ function useAppController() {
   const [session, setSession] = useState(null);
   // A focused Practice launch requested by another view; consumed by Study.
   const [studyFocus, setStudyFocus] = useState(null);
+  const [lookupReturn, setLookupReturn] = useState(null);
   const [learnFocus, setLearnFocus] = useState(null);
   const [guideFocus, setGuideFocus] = useState(null);
   const [labFocus, setLabFocus] = useState(null);
+  const [toolsFocus, setToolsFocus] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const authReturnFocusRef = useRef(/** @type {HTMLElement | null} */ (null));
   const [syncStatus, setSyncStatus] = useState({ kind: 'idle', message: '', at: null });
   const [cloudReadyUserId, setCloudReadyUserId] = useState('');
   const [syncOwnerUserId, setSyncOwnerUserId] = useState('');
@@ -156,6 +167,7 @@ function useAppController() {
   );
   const lastSyncedAtRef = useRef(0);
   const latestSyncPayloadRef = useRef(null);
+  const latestLearnerPartsRef = useRef(null);
   const previousLocalPayloadRef = useRef(null);
   const incomingSyncMetaRef = useRef(null);
   const incomingSyncBaseRef = useRef(null);
@@ -171,15 +183,10 @@ function useAppController() {
   const forceCloudPushRef = useRef(false);
 
   useLayoutEffect(() => {
+    const parts = { state, customVerbs, customAdjectives, wordLists, practicePrefs, syncMeta };
+    latestLearnerPartsRef.current = parts;
     const payload = {
-      ...buildSyncPayload({
-        state,
-        customVerbs,
-        customAdjectives,
-        wordLists,
-        practicePrefs,
-        syncMeta,
-      }),
+      ...buildSyncPayload(parts),
       localOwnerUserId: syncOwnerUserId,
     };
     if (incomingSyncMetaRef.current) {
@@ -214,7 +221,7 @@ function useAppController() {
     );
   }
 
-  function learnerPayloadSignature(payload) {
+  function learnerPayloadSignature(payload, includeMetadata = false) {
     return JSON.stringify(
       [
         payload.state,
@@ -222,6 +229,7 @@ function useAppController() {
         payload.customAdjectives,
         payload.wordLists,
         payload.practicePrefs,
+        ...(includeMetadata ? [payload.syncMeta] : []),
       ],
       (_key, value) =>
         value && typeof value === 'object' && !Array.isArray(value)
@@ -337,7 +345,7 @@ function useAppController() {
 
   function applySyncPayload(payload) {
     if (!payload) return { payload, repaired: false };
-    validateLearnerBundle(payload);
+    admitLearnerSnapshot(payload, validateLearnerBundle);
     const incomingSignature = learnerPayloadSignature(payload);
     const incomingNeedsRepair =
       !!payload.diagnosticRepairNeeded ||
@@ -378,7 +386,7 @@ function useAppController() {
       replacementEpochRef.current = { from, to, owner: syncOwnerUserId };
       if (!ownerMatches) setSyncOwnerUserId(targetOwner);
     }
-    validateLearnerBundle(payload);
+    admitLearnerSnapshot(payload, validateLearnerBundle);
     const localPayload = adoptSyncMetadata(payload, getLocalSyncDeviceId());
     const repair = localPayload.state
       ? reconcileDerivedProgressState(localPayload.state)
@@ -386,6 +394,17 @@ function useAppController() {
     const normalizedPayload = repair.repaired
       ? { ...localPayload, state: repair.state }
       : localPayload;
+    // Pending-save notifications also arrive for snapshots we already know.
+    // Applying them would render and stage another identical save, causing
+    // independent tabs to echo writes and keep lazy views suspended.
+    if (
+      ownerMatches &&
+      !repair.repaired &&
+      !localPayload.diagnosticRepairNeeded &&
+      !incomingNeedsRepair &&
+      learnerPayloadSignature(normalizedPayload, true) === learnerPayloadSignature(current, true)
+    )
+      return { payload: current, repaired: false };
     if (normalizedPayload.syncMeta) incomingSyncMetaRef.current = normalizedPayload.syncMeta;
     if (repair.repaired || localPayload.diagnosticRepairNeeded || incomingNeedsRepair)
       diagnosticRepairPendingRef.current = true;
@@ -452,6 +471,7 @@ function useAppController() {
     setWordLists(normalizeWordLists(payload.wordLists));
     setPracticePrefs(mergePracticePrefs(payload.practicePrefs));
     setStudyFocus(null);
+    setLookupReturn(null);
     setLearnFocus(null);
     setGuideFocus(null);
     setLabFocus(null);
@@ -1011,12 +1031,13 @@ function useAppController() {
   }
 
   async function restoreBackup(text) {
-    if (staleTabRef.current || !currentTabCanWrite()) {
-      throw new Error('Learner data changed in another tab. Reload before restoring.');
-    }
-    if (!hydrated || restoreInFlightRef.current) {
-      throw new Error('Wait for the current restore to finish.');
-    }
+    const restoreAdmission = () => ({
+      hydrated,
+      inFlight: restoreInFlightRef.current,
+      staleTab: staleTabRef.current,
+      canWrite: currentTabCanWrite,
+    });
+    assertRestoreCanStart(restoreAdmission());
     const importGeneration = syncGenerationRef.current;
     const [{ parseBackup, serializeBackup }, { persistBackupRestore }] = await Promise.all([
       import('../utils/backup.js'),
@@ -1024,14 +1045,11 @@ function useAppController() {
     ]);
     // Lazy loading can yield to another confirmation, a storage event, or an
     // account switch. Recheck ownership before beginning the atomic replace.
-    if (!hydrated || restoreInFlightRef.current || importGeneration !== syncGenerationRef.current) {
-      throw new Error(
-        'Learner data changed while preparing this restore. Review the backup again.',
-      );
-    }
-    if (staleTabRef.current || !currentTabCanWrite()) {
-      throw new Error('Learner data changed in another tab. Reload before restoring.');
-    }
+    assertRestorePreparationCurrent(
+      restoreAdmission(),
+      importGeneration,
+      syncGenerationRef.current,
+    );
     const parsed = parseBackup(text);
     if (!parsed.ok) throw new Error(parsed.error || 'Invalid backup');
     const userId = session?.user?.id || '';
@@ -1049,12 +1067,27 @@ function useAppController() {
       buildSyncPayload(parsed.data),
       userId || syncOwnerUserId,
     );
-    const beforeBackupJson = persistenceBlocked ? null : serializeBackup(before);
+    let beforeBackupJson = null;
+    let needsRawRecovery = persistenceBlocked;
+    const recoverySnapshot = () => ({ ...currentSyncPayload(), ...latestLearnerPartsRef.current });
+    if (!needsRawRecovery) {
+      try {
+        beforeBackupJson = serializeBackup(recoverySnapshot());
+      } catch {
+        // Explicit replacement remains available when the current snapshot
+        // cannot be represented as an importable backup. Secure the original
+        // durable/pending bytes and current learner snapshot instead.
+        needsRawRecovery = true;
+      }
+    }
     const generation = ++syncGenerationRef.current;
+    const restoreOperation = { generation, ownerUserId: userId };
     const restoreOwnsOperation = () =>
-      generation === syncGenerationRef.current &&
-      activeAuthUserIdRef.current === userId &&
-      !staleTabRef.current;
+      ownsPersistenceOperation(restoreOperation, {
+        generation: syncGenerationRef.current,
+        ownerUserId: activeAuthUserIdRef.current,
+        staleTab: staleTabRef.current,
+      });
     const restoreStillCurrent = () => restoreOwnsOperation() && currentTabCanWrite();
     restoreInFlightRef.current = true;
     setRestoreBusy(true);
@@ -1065,11 +1098,18 @@ function useAppController() {
     });
 
     try {
+      // Keep recovery serialization lazy and outside the synchronous storage
+      // lock. The lock callback rechecks operation/storage ownership after this
+      // import yields, then captures the raw bytes immediately before commit.
+      const rawRecovery = needsRawRecovery
+        ? (await import('../utils/restoreRecovery.js')).serializeRestoreRecoveryData
+        : null;
       const persisted = await withLearnerStorageLock(() => {
         if (!restoreStillCurrent())
           throw Object.assign(new Error('A newer account or operation superseded this restore.'), {
             code: 'SYNC_SUPERSEDED',
           });
+        if (rawRecovery) beforeBackupJson = rawRecovery(recoverySnapshot());
         return persistBackupRestore(
           {
             ...replacement,
@@ -1129,6 +1169,7 @@ function useAppController() {
         return { cloud: false, pending: true, recoveryBackup: recovery };
       }
     } catch (error) {
+      if (!restoreOwnsOperation()) return { cloud: false, pending: true, stale: true };
       if (error.restoreMayHaveCommitted) {
         setPersistenceBlocked(true);
         setDataRecoveryError(error.message);
@@ -1163,12 +1204,41 @@ function useAppController() {
   const allWords = useMemo(() => [...allVerbs, ...allAdjectives], [allVerbs, allAdjectives]);
   // Cross-view actions, so views don't need ad-hoc callback props.
   function practiceWord(word, type, options = {}) {
-    if (word || type) {
-      setState((prev) =>
-        includeTypeFamilyInReviewState(includeWordInReviewState(prev, word), type),
-      );
+    if (type && !practiceCategoryForType(type)) {
+      openGuideForRule(word, type, options);
+      return;
     }
-    if (options.launchMode === 'word-sweep') {
+    // Reference comparisons and weak rules prepare their own multi-form selection;
+    // inventory only supplies an initial card. All other typed launches request
+    // that exact form, including Check's "Practice this form" action.
+    const selectsExactForm =
+      !!type && !['compare', 'weak', 'inventory'].includes(options.launchMode);
+    if (word || type) {
+      setState((prev) => {
+        const next = includeTypeFamilyInReviewState(includeWordInReviewState(prev, word), type);
+        return selectsExactForm
+          ? updateStatePracticeSelection(
+              next,
+              practiceSelectionForTypeIds([type], next.practiceSelection),
+            )
+          : next;
+      });
+    }
+    if (selectsExactForm) {
+      setPracticePrefs((prev) => ({
+        ...prev,
+        reviewStyle: 'forms',
+        sourceFormStrategy: 'dictionary',
+        promptForm: 'dictionary',
+        minimalPairSetId: '',
+        minimalPairReturn: null,
+        reviewLimit: 0,
+        reviewLimitSource: '',
+        practicePath: '',
+        wordListIds: [],
+      }));
+    }
+    if (selectsExactForm || options.launchMode === 'word-sweep') {
       try {
         sessionStorage.removeItem('jp-study-current');
       } catch {}
@@ -1180,9 +1250,10 @@ function useAppController() {
    * @param {{ familyId?: string, launchPrefs?: Record<string, any> }} [options]
    */
   function practiceFormGroup({ familyId, launchPrefs = {} } = {}) {
+    const topic = FORM_GROUPS.find(({ id }) => id === familyId);
+    if (!regularPracticeTypeIds(topic?.typeIds).length) return false;
     setState((prev) => {
       const selection = practiceSelectionForTopic(familyId, prev.practiceSelection);
-      if (!effectiveTypeIdsForPracticeSelection(selection).length) return prev;
       return updateStatePracticeSelection(prev, selection);
     });
     setPracticePrefs((prev) => ({
@@ -1212,13 +1283,16 @@ function useAppController() {
   const clearLearnFocus = () => setLearnFocus(null);
   const clearGuideFocus = () => setGuideFocus(null);
   function openGuideForRule(word, type, options = {}) {
-    if (word || type) {
+    const targetWord = word || (type && allWords.find((item) => isTypeCompatible(item, type)));
+    if (type && !targetWord) return false;
+    if (targetWord || type) {
       setState((prev) =>
-        includeTypeFamilyInReviewState(includeWordInReviewState(prev, word), type),
+        includeTypeFamilyInReviewState(includeWordInReviewState(prev, targetWord), type),
       );
     }
-    setGuideFocus({ word, type, ...options });
+    setGuideFocus({ ...options, word: targetWord, type });
     setTab('guide');
+    return true;
   }
   // Open a specific Drills exercise from another view (e.g. the dashboard
   // routing a detected weakness into the matching drill).
@@ -1227,7 +1301,14 @@ function useAppController() {
     setTab('drills');
   }
   const clearLabFocus = () => setLabFocus(null);
+  function openToolsTab(tool, options = {}) {
+    setToolsFocus(tool ? { tool, ...options } : null);
+    setTab('tools');
+  }
+  const clearToolsFocus = () => setToolsFocus(null);
   const showAuth = () => {
+    authReturnFocusRef.current =
+      document.activeElement instanceof window.HTMLElement ? document.activeElement : null;
     setShowAuthModal(true);
     if (supabaseState.configured && !supabase) {
       void supabaseClientModule.loadSupabaseClient?.().catch(() => {});
@@ -1240,7 +1321,9 @@ function useAppController() {
 
   function startReviewRecommendation(recommendation) {
     if (!recommendation) return false;
-    const typeIds = Array.isArray(recommendation.typeIds) ? recommendation.typeIds : [];
+    const typeIds = regularPracticeTypeIds(
+      Array.isArray(recommendation.typeIds) ? recommendation.typeIds : [],
+    );
     if (!typeIds.length) return false;
     setState((prev) => {
       let next = { ...prev };
@@ -1284,6 +1367,8 @@ function useAppController() {
     setPracticePrefs,
     session,
     studyFocus,
+    lookupReturn,
+    setLookupReturn,
     practiceWord,
     practiceFormGroup,
     clearStudyFocus,
@@ -1296,9 +1381,13 @@ function useAppController() {
     labFocus,
     openLabTool,
     clearLabFocus,
+    toolsFocus,
+    openToolsTab,
+    clearToolsFocus,
     addReviewRecommendation,
     startReviewRecommendation,
     showAuthModal,
+    authReturnFocusRef,
     setShowAuthModal,
     showAuth,
     syncStatus,

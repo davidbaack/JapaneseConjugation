@@ -1,13 +1,16 @@
 import { DEFAULT_PREFS } from '../../data/defaults.js';
 import { wordKey } from '../../utils/conjugator.js';
-import { mergePracticePrefs } from '../../utils/display.js';
+import { mergePracticePrefs } from '../../utils/practicePrefs.js';
 import { recordGuideAttempt } from '../../utils/guidePractice.js';
 import { bumpSessionMistakePattern, diagnoseMistake } from '../../utils/mistakeDiagnosis.js';
-import { practiceSelectionForTypeIds } from '../../utils/practiceSelection.js';
+import {
+  practiceSelectionForTypeIds,
+  updateStatePracticeSelection,
+} from '../../utils/practiceSelection.js';
 import { recordPracticeAnswer } from '../../utils/practiceStats.js';
 import { recordReadinessAttempt } from '../../utils/readiness.js';
 import { formFamilyForType } from '../../utils/reviewScope.js';
-import { cardIdFor, defaultState, gradeCard } from '../../utils/storage.js';
+import { cardIdFor, defaultState, gradeCard, recordPracticeRetry } from '../../utils/storage.js';
 import { recordWeaknessAttempt } from '../../utils/subcategoryWeakness.js';
 
 export const SNAPSHOT_AT = Date.parse('2026-10-07T12:00:00.000Z');
@@ -28,10 +31,11 @@ export const SNAPSHOT_OTHER_WORD = {
 // This covers every persisted state bucket, rather than exporting empty defaults
 // that could survive a destructive reset unnoticed.
 export function makeLearnerSnapshot() {
-  const state = defaultState();
+  const state = updateStatePracticeSelection(
+    defaultState(),
+    practiceSelectionForTypeIds(['plain-past', 'te-form']),
+  );
   const cardId = cardIdFor(SNAPSHOT_WORD, 'plain-past');
-  state.practiceSelection = practiceSelectionForTypeIds(['plain-past', 'te-form']);
-  state.enabledTypes = ['plain-past', 'te-form'];
 
   for (let index = 0; index < 7; index += 1) {
     const eventId = `snapshot-${index}`;
@@ -124,7 +128,14 @@ export function makeLearnerSnapshot() {
   });
 
   state.verbStats = { 食べる: { [cardId]: { seen: 7, incorrect: 3 } } };
-  state.retryQueue = [cardId];
+  Object.assign(
+    state,
+    recordPracticeRetry(state, cardId, {
+      at: SNAPSHOT_AT + 6000,
+      eventId: 'snapshot-6',
+      correct: false,
+    }),
+  );
   state.mistakes = [
     {
       key: 'ichidan|食べる|plain-past|dictionary',

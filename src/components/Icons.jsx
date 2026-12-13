@@ -2,6 +2,8 @@ import React from 'react';
 
 export const Icon = ({ d, className = 'w-4 h-4' }) => (
   <svg
+    aria-hidden="true"
+    focusable="false"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
@@ -196,6 +198,18 @@ export const IconEyeOff = (p) => (
         <path d="M10.6 10.6A2 2 0 0 0 12 14a2 2 0 0 0 1.4-.6" />
         <path d="M9.5 5.4A9.4 9.4 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-2.1 3.1" />
         <path d="M6.1 6.1C3.4 8 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4-.9" />
+      </>
+    }
+  />
+);
+export const IconChevronDown = (p) => <Icon {...p} d={<polyline points="6 9 12 15 18 9" />} />;
+export const IconSearch = (p) => (
+  <Icon
+    {...p}
+    d={
+      <>
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
       </>
     }
   />

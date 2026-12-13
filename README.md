@@ -9,7 +9,7 @@ The current app shape is:
 
 - **Practice** - the landing page and main learner loop.
 - **Guide** - scaffolded step-by-step conjugation practice.
-- **Stats** - progress, recommendations, upcoming reviews, and readiness.
+- **Stats** - lifetime progress, dated trends, topic strength, and recommendations.
 - **Learn** - formation lessons and guided tracks for every app form.
 - **Drills** - focused exercises for endings, transformations, groups, and speed.
 - **Tools** - lookup, word management, saved lists, and custom words.
@@ -20,46 +20,59 @@ The current app shape is:
 ### Practice
 
 Practice opens directly into the next continuous card when cards are available.
-The active card shows the current prompt, answer controls, a compact Practice
-run strip with cards practiced, missed count, streak, and why the card appeared,
-plus access to the persistent Practice map. Focused "Practice this" launches
-from Learn, Drills, Guide, or Tools route straight into targeted cards and stay
-focused until the learner exits the banner.
+Use the **Form strength** panel to choose what to practice. It sits beside the
+exercise on desktop and above it on narrow screens. Its nine checkboxes cover
+Verb basics, Te-form & requests, Potential, Desire & volitional, Conditionals,
+Commands & prohibitions, Passive & causative, Connecting forms, and Adjectives.
+New learners start with Verb basics, which covers eight plain and polite verb
+forms. Your selection persists between visits.
 
-Default Practice is continuous: it has no 12-card target, daily-goal stop, or
-completion summary. Selection favors the lowest-skill enabled families, delayed
-retry of recent misses, and varied words in the same weak patterns. SRS review
-data still exists for planning, but due cards do not drive the default queue.
+Each card names and grades one exact form. An exact-form launch from Learn or
+Tools opens that form and selects its category. Supported forms outside regular
+Practice open in Guide. A word-level "Practice this" launch from Check or Lookup
+can lock Practice to that word until you exit its banner.
 
-Practice has a persistent map for form scope. It shows every form family,
-including disabled and untried families, expanded exact-form toggles, lifetime
-right/wrong counts, skill visualization, and subgroup weakness rows once there
-is data. Word removal on the active card updates the same durable word-exclusion
-state managed from Tools, and removed words can be restored there.
+Recent misses return after a few cards. For regular cards, Practice favors the
+weakest checked category with eligible forms, then the weakest exact form in that
+category. It varies words within a form and rotates forms when alternatives are
+available. A much weaker form can appear up to three times in a row before
+another eligible form gets a turn. Each category meter averages its form scores.
+New forms start at 50. After one or two answers, the category meter shows
+First attempt or Early estimate.
+
+Category changes take effect immediately, and at least one category stays
+checked. If the current card is still eligible, it stays in place. Otherwise,
+Practice replaces it and clears the unfinished answer without recording a skip,
+miss, or progress event. You can remove the current word from automatic Practice
+and restore it later in Tools.
 
 Active cards support typed answers, multiple choice, self-check, and spoken
 answers; forward production, reading/reverse practice, and automatic mixing;
 inline romaji-to-kana conversion in the text field; live kana help with
 hide/show behavior and Reveal next kana controls; deterministic hints; optional
-sentence-mode context prompts backed by a bundled all-form corpus with local
-offline fallbacks; speech playback; and optional Gemini clue/chat support.
+sentence-mode context prompts backed by reviewed bundled chunks and reviewed
+shared Supabase rows; speech playback; and optional Gemini clue/chat support.
+When reviewed context is unavailable, Sentence stays enabled and the card
+continues ordinary word Practice with an explanation and no progress event.
 
 ### Guide
 
 Guide is a scaffolded practice mode for building one conjugation step by step.
 Each card asks the learner to recover the base form, identify the word group,
-and produce the target conjugation before one final submit. Hints and skips mark
-assisted steps, the guided set tracks accuracy, and completed guided cards can
-count toward Practice progress while recording step-level diagnostics.
+and produce the target conjugation through three gated steps. Each first response
+is checked immediately; a missed step must be corrected before continuing, and
+the original miss remains recorded. Hints and reveals mark assistance. Resolving
+the final step can count once toward Practice progress while preserving
+step-level diagnostics.
 
 ### Stats
 
-Stats keeps progress and planning information out of active Practice. It
-shows the Practice pulse, ready cards, continuous cards practiced, recent
-misses, recommended practice from Learn and Drills, upcoming review timing, and
-form-family readiness once the learner has enough history. Readiness gaps can
-launch focused Practice or route the learner to the matching Drill, such as
-Ending Lab, Groups, or Rush.
+Stats shows lifetime answers, dated improvement trends, recent misses,
+answer-mode comparisons, topic strength, and one primary recommendation.
+Accuracy appears with its attempt count; sparse evidence is labeled as an early
+estimate. It does not frame progress around daily goals, scheduled reviews, or
+completed sessions. Recommendations update persistent Practice selection or
+route to a matching Drill, such as Ending Lab, Groups, or Rush.
 
 ### Learn
 
@@ -122,19 +135,21 @@ than in global Settings.
 ## Practice Scope And Data
 
 - Starter data: 30 verbs and 25 adjectives.
-- Generated lexicon: 2,162 practiceable words in `public/data/verb-lexicon.json`
-  as of the current tracked build, including 1,374 verbs and 788 adjectives.
+- Generated lexicon: 2,091 practiceable words after starter merging, including
+  1,354 verbs and 737 adjectives. The source and repair evidence are in
+  `public/data/verb-lexicon.json` and `data/sentence-reviews/2026-10-17-lexical-repair.json`.
 - Word filters: JLPT N5-N1, 23 Genki lessons, 50 Minna no Nihongo lessons, word
   types, word groups, and custom study lists.
-- Card coverage: 126 selectable card types across 13 form families.
-- Type packs: Textbook Core, Basics, Everyday Expansion, Advanced Patterns,
-  Compound Challenge, All forms, Weak mix, and Custom.
+- Card coverage: 126 app card types across 13 form families. Regular Practice
+  covers 41 forms across the nine categories above.
+- Reading practice tracks retries by the exact source form shown on the card.
 - Minimal-pair support covers contrasts such as ichidan vs godan ru-verbs,
   i-adjective vs na-adjective, passive vs potential, godan sound-change
   clusters, and causative vs passive.
 
-The default automatic Practice scope is verb-first plus common textbook
-adjectives with Textbook Core forms enabled.
+AI coaching remains anonymous with shared network and global spending limits;
+see [the AI budget policy](docs/ai-budget.md). Optional telemetry sends only the
+page origin and path, excluding URL credentials, query parameters and fragments.
 
 ## Stack
 
@@ -146,6 +161,16 @@ adjectives with Textbook Core forms enabled.
 | Cloud / AI | Supabase Auth, Supabase table sync, Supabase Edge Function Gemini proxy |
 | Unit tests | Vitest |
 | E2E tests | Playwright across Chromium, Firefox, and WebKit |
+
+Type checks use TypeScript 7's native `tsc`. ESLint plugins and proxy test
+transpilation use the TypeScript 6 compatibility API through the `typescript`
+npm alias; `@typescript/native` supplies the TypeScript 7 executable. This follows
+[Microsoft's side-by-side migration guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0).
+
+The Workbox build dependency uses a scoped `glob ^14.0.6` override while upstream
+still requests vulnerable glob 11. Keep it scoped to `workbox-build`; when upstream
+adopts a patched release, remove the override and verify that the precache
+manifest still includes the same intended assets.
 
 ## Getting Started
 

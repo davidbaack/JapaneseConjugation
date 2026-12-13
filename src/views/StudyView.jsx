@@ -1,17 +1,14 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { IconVolume, IconChat, IconFlame } from '../components/Icons.jsx';
 import { ALL_CARD_TYPES, FORM_GROUPS } from '../data/conjugationTypes.js';
-import {
-  PRACTICE_CATEGORIES,
-  PRACTICE_FILTERS,
-  practiceCategoryForType,
-} from '../data/practiceTaxonomy.js';
+import { PRACTICE_CATEGORY_BY_ID, practiceCategoryForType } from '../data/practiceTaxonomy.js';
 import {
   getSpeechRecognitionConstructor,
   playPronunciation,
   speechRecognitionErrorMessage,
 } from '../utils/speech.js';
 import { useApp } from '../state/AppStateContext.jsx';
+import { snapshotStudyWord } from '../utils/studySnapshot.js';
 import ScriptDisplay from '../components/ScriptDisplay.jsx';
 import { lessonForType } from '../data/lessonContent.js';
 import { ChatPanel } from '../components/ChatPanel.jsx';
@@ -37,30 +34,34 @@ import {
   recordMistake,
   markMistakeResolved,
   gradeCard,
+  recordPracticeRetry,
   gradeTransformationStats,
   cardIdFor,
+  practiceCardKey,
 } from '../utils/storage.js';
 import { recordReadinessAttempt } from '../utils/readiness.js';
 import {
   formDisplay,
   promptDisplay,
-  exerciseEnglishForForm,
-  exerciseMeaningForWord,
   answerPhaseTaskDetails,
   makeChoices,
   makeReverseChoices,
   dictionaryAnswerMatches,
+  spokenAnswerResult,
+} from '../utils/display.js';
+import {
   normalizeAnswerMode,
   resolveKanaAssist,
   autoAdvanceAnswerFormKey,
   resolveAutoAdvanceCorrect,
   kanaMatchDisplayForPrefs,
-  spokenAnswerResult,
-} from '../utils/display.js';
+} from '../utils/practicePrefs.js';
+import { exerciseEnglishForForm, exerciseMeaningForWord } from '../utils/exerciseMeaning.js';
 import { sentenceDisplay } from '../utils/sentenceDisplay.js';
 import { fetchBundledSentence } from '../utils/sentenceCorpus.js';
 import { fetchTailoredSentence } from '../utils/sentenceLibrary.js';
 import { buildSentencePromptModel } from '../utils/sentencePrompt.js';
+import { withSentenceDeadline } from '../utils/sentenceDeadline.js';
 import {
   bumpSessionMistakePattern,
   labRouteForMistakePattern,
@@ -91,17 +92,13 @@ import {
   withCardOrigin,
 } from './study/StudyReviewPanels.jsx';
 import { StudyFocusBar } from './study/StudyFocusBar.jsx';
-import { AnswerInputPanel } from './study/AnswerInputPanel.jsx';
-import PracticeSelector from './study/PracticeSelector.jsx';
+import { AnswerInputPanel, PracticeAnswerTip } from './study/AnswerInputPanel.jsx';
+import FormStrengthPanel from './study/FormStrengthPanel.jsx';
+import { buildCategoryStrengthRows, buildFormStrengthRows } from '../utils/formStrength.js';
 import {
-  addPracticeTypeSelection,
-  matchingPracticeTypeIdsForCategory,
   normalizePracticeSelection,
-  practiceFilterConflictsForType,
   practiceSelectionForTypeIds,
-  setPracticeFilterSelection,
   togglePracticeCategorySelection,
-  togglePracticeTypeSelection,
   updateStatePracticeSelection,
 } from '../utils/practiceSelection.js';
 import { contextualStatsForType, recordPracticeAnswer } from '../utils/practiceStats.js';
@@ -116,12 +113,12 @@ const STUDY_CURRENT_KEY = 'jp-study-current';
 const DICTIONARY_TYPE_ID = 'dictionary';
 const DICTIONARY_TYPE_INFO = { label: 'Dictionary Form', sub: '辞書形', hint: 'dictionary form' };
 const REVIEW_LIMIT_SOURCES = new Set(['lab']);
-const CARD_TYPE_BY_ID = new Map(ALL_CARD_TYPES.map((type) => [type.id, type]));
 const REVIEW_SESSION_HISTORY_SIZE = 4;
 const CORRECT_AUTO_ADVANCE_MS = 850;
 const SENTENCE_PROMPT_GRACE_MS = 250;
 const SENTENCE_ENTRY_FRESH_MS = 60_000;
 const SESSION_RECENT_OUTCOME_LIMIT = 6;
+const KANJI = /\p{Script=Han}/u;
 const ANSWER_STYLE_OPTIONS = [
   { id: 'input', label: 'Type' },
   { id: 'choice', label: 'Choose' },
@@ -131,6 +128,10 @@ const ANSWER_STYLE_OPTIONS = [
 
 function focusWithoutScroll(element) {
   if (!element || typeof window === 'undefined') return;
+  // Mounting/restoring an exercise must not interrupt tablist navigation.
+  if (document.activeElement?.getAttribute('role') === 'tab') return;
+  // Replacing an ineligible exercise must leave the learner in the form list.
+  if (document.activeElement?.closest('aside[aria-label="Form strength"]')) return;
   const scrollX = window.scrollX;
   const scrollY = window.scrollY;
   element.focus({ preventScroll: true });
@@ -172,7 +173,7 @@ function sentenceEntryKey(word, type) {
 function freshSentenceEntry(cache, key) {
   const cached = cache.get(key);
   if (!cached) return null;
-  if (Date.now() - cached.loadedAt >= SENTENCE_ENTRY_FRESH_MS) {
+  if (Date.now() >= cached.expiresAt) {
     cache.delete(key);
     return null;
   }
@@ -258,7 +259,10 @@ function cardMatchesPractice(card, words, enabledTypes, prefs = DEFAULT_PREFS) {
   const minimalPairSet = getMinimalPairSet(prefs.minimalPairSetId);
   const activeTypes = minimalPairSet ? minimalPairSet.typeIds : enabledTypeIdsFor(enabledTypes);
   if (card.type === DICTIONARY_TYPE_ID) {
-    return (prefs.reviewStyle || DEFAULT_PREFS.reviewStyle) === 'reading' || !!card.sourceType;
+    return (
+      activeTypes.includes(card.sourceType) &&
+      ((prefs.reviewStyle || DEFAULT_PREFS.reviewStyle) === 'reading' || !!card.sourceType)
+    );
   }
   if (!activeTypes.includes(card.type)) return false;
   if (minimalPairSet && !minimalPairSetMatchesCard(minimalPairSet, card.verb, card.type)) {
@@ -298,13 +302,25 @@ function sessionOutcomeLabel(card) {
   return getTypeInfo(card.type).label || 'Practice card';
 }
 
-function withReadingSourceTypeStat(card = {}, typeId, correct, now = Date.now(), eventId) {
+function withReadingSourceTypeStat(
+  card = {},
+  typeId,
+  correct,
+  now = Date.now(),
+  eventId,
+  previousCard = {},
+) {
   if (!typeId || typeId === DICTIONARY_TYPE_ID) return card;
-  const current = card.sourceTypeStats?.[typeId] || {};
+  const sourceTypeStats = card.sourceTypeStats || {};
+  const current = sourceTypeStats[typeId] || {};
   return {
     ...card,
+    // Keep the known source of older answers. The meter derives their remainder
+    // from card totals; copying it into additive counters would duplicate it
+    // when two tabs answer independently.
+    ...(previousCard.sourceType ? { sourceType: previousCard.sourceType } : {}),
     sourceTypeStats: {
-      ...(card.sourceTypeStats || {}),
+      ...sourceTypeStats,
       [typeId]: {
         correct: (Number(current.correct) || 0) + (correct ? 1 : 0),
         incorrect: (Number(current.incorrect) || 0) + (correct ? 0 : 1),
@@ -371,6 +387,14 @@ function sessionAfterSkip(session = {}, card, options = {}) {
   );
 }
 
+function heldWordSweepCard(sweep, state) {
+  if (!sweep?.word || !sweep.nextTypeId) return null;
+  return withCardOrigin(
+    buildFocusCard(state, sweep.word, sweep.nextTypeId),
+    sweep.repeatPass ? 'missed' : null,
+  );
+}
+
 function loadPersistedCurrent(state, words, enabledTypes, prefs) {
   try {
     if (typeof sessionStorage === 'undefined') return null;
@@ -396,13 +420,15 @@ function loadPersistedCurrent(state, words, enabledTypes, prefs) {
     }
     const word = snapshotWord || resolvedWord;
     const card = buildFocusCard(state, word, saved.type);
-    if (!card || !cardMatchesPractice(card, words, enabledTypes, prefs)) {
+    const restoredCard = card
+      ? { ...card, ...(saved.sourceType ? { sourceType: saved.sourceType } : {}) }
+      : null;
+    if (!restoredCard || !cardMatchesPractice(restoredCard, words, enabledTypes, prefs)) {
       clearPersistedCurrent();
       return null;
     }
     return {
-      ...card,
-      ...(saved.sourceType ? { sourceType: saved.sourceType } : {}),
+      ...restoredCard,
       ...(saved.selectionBucket ? { selectionBucket: saved.selectionBucket } : {}),
       ...(saved.selectionOrigin ? { selectionOrigin: saved.selectionOrigin } : {}),
       ...(saved.selectionReason ? { selectionReason: saved.selectionReason } : {}),
@@ -411,21 +437,6 @@ function loadPersistedCurrent(state, words, enabledTypes, prefs) {
     clearPersistedCurrent();
     return null;
   }
-}
-
-function snapshotStudyWord(word) {
-  return {
-    dict: word.dict,
-    reading: word.reading,
-    meaning: word.meaning,
-    group: word.group,
-    ...(word.jlpt ? { jlpt: word.jlpt } : {}),
-    ...(word.lesson ? { lesson: word.lesson } : {}),
-    ...(word.lessons ? { lessons: word.lessons } : {}),
-    ...(word.minnaLesson ? { minnaLesson: word.minnaLesson } : {}),
-    ...(word.minnaLessons ? { minnaLessons: word.minnaLessons } : {}),
-    ...(word.pitchAccent ? { pitchAccent: word.pitchAccent } : {}),
-  };
 }
 
 function persistCurrent(card) {
@@ -501,12 +512,14 @@ export default function StudyView({ mode = 'practice' }) {
     setPracticePrefs,
     wordLists,
     studyFocus: rawFocus,
+    setLookupReturn,
     clearStudyFocus: onFocusConsumed,
     learnFocus: rawLearnFocus,
     openLearnFocus,
     clearLearnFocus,
     openGuideForRule,
     openLabTool,
+    openToolsTab,
     hydrated,
   } = useApp();
   const transformationMode = mode === 'transform';
@@ -520,6 +533,7 @@ export default function StudyView({ mode = 'practice' }) {
     return clearBoundedReviewPrefs(rawFocus?.returnPracticePrefs || rawPracticePrefs);
   }, [rawFocus?.returnPracticePrefs, rawPracticePrefs, transformationMode]);
   const [current, setCurrentState] = useState(null);
+  const currentPracticeKey = practiceCardKey(current);
   const setCurrent = useCallback((next) => {
     // Every direct card launch is a new exercise, including an exact-word/form
     // retry. Keep the initialization updater's existing-card behavior intact.
@@ -575,9 +589,12 @@ export default function StudyView({ mode = 'practice' }) {
   );
   const [selectionStatus, setSelectionStatus] = useState('');
   const inputRef = useRef(null);
+  const exerciseRef = useRef(null);
+  const focusExercise = useCallback(() => exerciseRef.current?.focus(), []);
   const nextButtonRef = useRef(null);
   const focusSeededRef = useRef(false);
   const autoAdvanceRef = useRef(null);
+  const advanceReviewRef = useRef(null);
   const refocusAfterAutoAdvanceRef = useRef(false);
   const answerStartedAtRef = useRef(0);
   const committedAttemptRef = useRef(null);
@@ -589,7 +606,7 @@ export default function StudyView({ mode = 'practice' }) {
   const listeningPromptSpokenKeyRef = useRef('');
   const answerComposingRef = useRef(false);
   const minimalPairSetIdRef = useRef(practicePrefs.minimalPairSetId || '');
-  const recentCardIdsRef = useRef([]);
+  const recentCardHistoryRef = useRef({ exercise: null, ids: [] });
   const sentenceEntryCacheRef = useRef(new Map());
   const sentenceEntryInFlightRef = useRef(new Map());
   const preparedNextCardRef = useRef(null);
@@ -601,6 +618,11 @@ export default function StudyView({ mode = 'practice' }) {
   // instead of counting it fully correct. Coaching-only hints are free.
   const usedAnswerHelpRef = useRef(false);
   const typingHintRef = useRef(null);
+  const reviewLimit = activeReviewLimitFromPrefs(practicePrefs);
+  const reviewsDone = Math.max(0, (state.session.reviewed || 0) - reviewBase);
+  const reviewSetComplete = reviewLimit > 0 && reviewsDone >= reviewLimit;
+  const wordSweepComplete = !!wordSweep?.complete;
+  const reviewComplete = wordSweepComplete;
 
   const enabledTypes = useMemo(() => {
     if (sessionFilterFormGroupId) {
@@ -618,15 +640,15 @@ export default function StudyView({ mode = 'practice' }) {
         : state.enabledTypes?.length
           ? state.enabledTypes
           : ['plain-past'];
-    return reviewTypeIdsForState(state, baseTypes);
+    return reviewTypeIdsForState({ reviewScope: state.reviewScope }, baseTypes);
   }, [
-    state,
+    state.enabledTypes,
+    state.reviewScope,
     sessionFilterFormGroupId,
     rawFocus?.recommendation?.returnEnabledTypes,
     rawFocus?.returnEnabledTypes,
     transformationMode,
   ]);
-  const enabledTypesKey = enabledTypes.join('|');
   const practiceWords = useMemo(() => {
     const base = filterWordsForStudyScope(
       verbs,
@@ -687,11 +709,34 @@ export default function StudyView({ mode = 'practice' }) {
   );
   const reverseDrill = current?.type === DICTIONARY_TYPE_ID;
   const sourceTypeForReading = current?.sourceType || 'plain-past';
+  const { cards, weakness } = state;
+  const formStrengthRows = useMemo(
+    () =>
+      transformationMode
+        ? []
+        : buildCategoryStrengthRows(buildFormStrengthRows({ cards, weakness })),
+    [cards, weakness, transformationMode],
+  );
   const sourceForm = current
     ? reverseDrill
       ? conjugateItem(current.verb, sourceTypeForReading)
       : conjugateItem(current.verb, current.type)
     : '';
+  const expected = reverseDrill ? current?.verb.reading || '' : sourceForm;
+  const writtenAnswer = current
+    ? reverseDrill
+      ? current.verb.dict
+      : surfaceFormFor(current.verb, current.type)
+    : '';
+  const normalizedWrittenAnswer = toHiragana(writtenAnswer || expected);
+
+  function canCoachKanaInput(input) {
+    if (answerComposingRef.current || KANJI.test(input)) return false;
+    if (expected === normalizedWrittenAnswer) return true;
+    // A distinct written prefix can also contain katakana, as in サボる.
+    const prefix = toHiraganaProgress(input);
+    return expected.startsWith(prefix) || !normalizedWrittenAnswer.startsWith(prefix);
+  }
   const sourceStrategyPrefs = useMemo(() => {
     // Main Practice is dictionary -> target only; form-to-form work lives in Drills > Transform.
     if (!transformationMode) return { ...practicePrefs, promptForm: 'dictionary' };
@@ -733,8 +778,9 @@ export default function StudyView({ mode = 'practice' }) {
       bonusMode,
       wordLists,
       beginnerLadder: !specialLaunchActive,
+      preferWeakestCategory: !transformationMode && !activeMinimalPairSet,
     }),
-    [bonusMode, wordLists, specialLaunchActive],
+    [activeMinimalPairSet, bonusMode, wordLists, specialLaunchActive, transformationMode],
   );
   const loadSentenceEntry = useCallback((word, type) => {
     const key = sentenceEntryKey(word, type);
@@ -745,11 +791,18 @@ export default function StudyView({ mode = 'practice' }) {
     if (existing) return existing;
 
     let request;
-    request = fetchBundledSentence(word, type)
-      .then((res) => res || fetchTailoredSentence(word, type))
+    request = withSentenceDeadline(async (signal) => {
+      const bundled = await fetchBundledSentence(word, type);
+      signal.throwIfAborted();
+      return bundled || fetchTailoredSentence(word, type);
+    })
       .then((entry) => {
         if (entry?.jaTemplate) {
-          sentenceEntryCacheRef.current.set(key, { entry, loadedAt: Date.now() });
+          const expiresAt = Math.min(
+            Date.now() + SENTENCE_ENTRY_FRESH_MS,
+            'revalidateAfter' in entry ? entry.revalidateAfter : Infinity,
+          );
+          sentenceEntryCacheRef.current.set(key, { entry, expiresAt });
           return entry;
         }
         return null;
@@ -869,18 +922,71 @@ export default function StudyView({ mode = 'practice' }) {
       : basePromptAudioText
     : basePromptAudioText;
 
-  useEffect(() => {
-    preparedNextCardRef.current = null;
+  const selectNextReviewCard = useCallback(
+    (nextState, lastCardId, optionOverrides = {}) => {
+      const lastPracticeKey = lastCardId === current?.id ? currentPracticeKey : lastCardId;
+      const history = recentCardHistoryRef.current;
+      if (lastPracticeKey && history.exercise !== current) {
+        // A repeated card can be a new exercise. Deferred preparation may also
+        // select more than once for the same exercise, which counts only once.
+        recentCardHistoryRef.current = {
+          exercise: current,
+          ids: [lastPracticeKey, ...history.ids].slice(0, REVIEW_SESSION_HISTORY_SIZE),
+        };
+      }
+      return selectNext(
+        nextState,
+        practiceWords,
+        enabledTypes,
+        lastPracticeKey,
+        practicePrefs,
+        practiceRuleCandidates,
+        {
+          ...reviewSelectionOptions,
+          ...optionOverrides,
+          recentCardIds: recentCardHistoryRef.current.ids,
+        },
+      );
+    },
+    [
+      current,
+      currentPracticeKey,
+      enabledTypes,
+      practicePrefs,
+      practiceRuleCandidates,
+      practiceWords,
+      reviewSelectionOptions,
+    ],
+  );
+
+  useLayoutEffect(() => {
+    if (phase !== 'reviewing' || !current || reviewComplete || reviewSetComplete) return;
+    // Paint the review first, then let queued input run ahead of preparation.
+    let preparationTimer;
+    let frame = globalThis.requestAnimationFrame(() => {
+      frame = globalThis.requestAnimationFrame(() => {
+        preparationTimer = setTimeout(() => {
+          const card =
+            heldWordSweepCard(wordSweep, state) || selectNextReviewCard(state, current.id);
+          preparedNextCardRef.current = { exercise: current, card };
+          preloadSentenceForCard(card);
+        }, 0);
+      });
+    });
+    return () => {
+      globalThis.cancelAnimationFrame(frame);
+      clearTimeout(preparationTimer);
+      preparedNextCardRef.current = null;
+    };
   }, [
-    activeMinimalPairSet?.id,
-    bonusMode,
-    current?.id,
-    sentenceMode,
-    sessionFilterFormGroupId,
-    sessionFilterWord?.dict,
-    sessionFilterWord?.group,
-    transformationMode,
-    enabledTypesKey,
+    current,
+    phase,
+    preloadSentenceForCard,
+    reviewComplete,
+    reviewSetComplete,
+    selectNextReviewCard,
+    state,
+    wordSweep,
   ]);
 
   useLayoutEffect(() => {
@@ -1014,7 +1120,7 @@ export default function StudyView({ mode = 'practice' }) {
       clearPersistedCurrent();
       setSelectionStatus('Card changed to match your practice selection.');
       preparedNextCardRef.current = null;
-      recentCardIdsRef.current = [];
+      recentCardHistoryRef.current = { exercise: null, ids: [] };
       try {
         speechRecognitionRef.current?.abort?.();
       } catch {}
@@ -1069,15 +1175,16 @@ export default function StudyView({ mode = 'practice' }) {
 
   useLayoutEffect(() => {
     latestSpeechAttemptRef.current = { card: current, phase, answerMode, submit };
+    advanceReviewRef.current = advanceFromReview;
   });
 
   useEffect(() => {
     if (phase === 'answering') answerStartedAtRef.current = Date.now();
-  }, [current?.id, phase]);
+  }, [currentPracticeKey, phase]);
 
   useEffect(() => {
     answerComposingRef.current = false;
-  }, [current?.id, phase]);
+  }, [currentPracticeKey, phase]);
 
   useEffect(() => {
     setShowPromptText(!listeningPrompt);
@@ -1096,7 +1203,7 @@ export default function StudyView({ mode = 'practice' }) {
     const button = nextButtonRef.current;
     if (!button || typeof window === 'undefined') return;
     focusWithoutScroll(button);
-  }, [autoAdvanceCorrect, current?.id, phase, wasCorrect]);
+  }, [autoAdvanceCorrect, currentPracticeKey, phase, wasCorrect]);
 
   // Handle TTS speech synthesis inside StudyView
   useEffect(() => {
@@ -1107,7 +1214,7 @@ export default function StudyView({ mode = 'practice' }) {
 
     if (current && phase === 'answering' && listeningPrompt && promptAudioText) {
       const promptKey =
-        current.id ||
+        currentPracticeKey ||
         `${current.verb?.dict || ''}|${current.verb?.group || ''}|${current.type || ''}|${
           current.sourceType || ''
         }`;
@@ -1133,11 +1240,11 @@ export default function StudyView({ mode = 'practice' }) {
   useEffect(() => {
     setCoachRevealed(0);
     setGreenRevealed(0);
-  }, [current?.id, answerMode]);
+  }, [currentPracticeKey, answerMode]);
 
   useEffect(() => {
     usedAnswerHelpRef.current = false;
-  }, [current?.id]);
+  }, [currentPracticeKey]);
 
   // Remember how many leading kana have turned green so they stay green through
   // a backspace and reappear as green immediately when re-typed.
@@ -1145,7 +1252,7 @@ export default function StudyView({ mode = 'practice' }) {
     if (!current) return;
     if (phase !== 'answering') return;
     if (reverseDrill) return;
-    if (!typedAnswerMode) return;
+    if (!typedAnswerMode || !canCoachKanaInput(answer)) return;
     const cells = kanaCoachCells(sourceForm, answer, 0, true, 0);
     let committed = 0;
     for (const c of cells) {
@@ -1157,7 +1264,7 @@ export default function StudyView({ mode = 'practice' }) {
 
   useEffect(() => {
     setSelfCheckOpen(false);
-  }, [current?.id, phase, answerMode]);
+  }, [currentPracticeKey, phase, answerMode]);
 
   useEffect(() => {
     speechSubmittedRef.current = false;
@@ -1170,20 +1277,20 @@ export default function StudyView({ mode = 'practice' }) {
       speechRecognitionRef.current = null;
     }
     setSpeechListening(false);
-  }, [current?.id, phase, answerMode]);
+  }, [currentPracticeKey, phase, answerMode]);
 
   useEffect(() => {
     if (!current || phase !== 'answering') return;
     if (answerMode !== 'speak') return;
     if (!speechRecognitionAvailable) return;
     if (speechListening || speechRecognitionRef.current) return;
-    const autoStartKey = `${current.id}:speak`;
+    const autoStartKey = `${currentPracticeKey}:speak`;
     if (speechAutoStartKeyRef.current === autoStartKey) return;
     speechAutoStartKeyRef.current = autoStartKey;
     startSpeechAnswer({ auto: true });
     // startSpeechAnswer closes over the current spoken-answer targets.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, phase, answerMode, speechRecognitionAvailable, speechListening]);
+  }, [currentPracticeKey, phase, answerMode, speechRecognitionAvailable, speechListening]);
 
   useEffect(() => {
     setReviewBase(state.session.reviewed || 0);
@@ -1204,83 +1311,31 @@ export default function StudyView({ mode = 'practice' }) {
     };
   }, []);
 
-  function applyPracticeSelection(nextSelection, message, blockedMessage) {
-    const currentSelection = normalizePracticeSelection(state.practiceSelection);
-    const resolvedSelection = nextSelection(currentSelection);
-    if (JSON.stringify(resolvedSelection) === JSON.stringify(currentSelection)) {
-      setSelectionStatus(blockedMessage || message);
-      return;
-    }
-    clearPersistedCurrent();
-    preparedNextCardRef.current = null;
-    setState((prev) => updateStatePracticeSelection(prev, resolvedSelection));
-    setSelectionStatus(message);
-  }
-
-  function togglePracticeCategory(categoryId) {
-    const category = PRACTICE_CATEGORIES.find((item) => item.id === categoryId);
-    if (!category) return;
-    const normalized = normalizePracticeSelection(state.practiceSelection);
-    const wasSelected = normalized.selectedCategoryIds.includes(categoryId);
-    if (!wasSelected && !matchingPracticeTypeIdsForCategory(normalized, categoryId).length) {
-      const activeFilters = PRACTICE_FILTERS.flatMap((filter) => {
-        const value = normalized.filters[filter.id];
-        if (value === 'all') return [];
-        const option = filter.options.find((item) => item.id === value);
-        return [`${filter.label}: ${option?.label || value}`];
-      });
-      setSelectionStatus(
-        `No ${category.label} forms match ${activeFilters.join(' and ')}. Set one or more of those filters to All first.`,
+  const togglePracticeCategory = useCallback(
+    (categoryId) => {
+      const category = PRACTICE_CATEGORY_BY_ID.get(categoryId);
+      if (!category) return;
+      const selected = normalizePracticeSelection(state.practiceSelection).selectedCategoryIds;
+      const wasSelected = selected.includes(categoryId);
+      if (wasSelected && selected.length === 1) {
+        setSelectionStatus(
+          'Keep at least one category selected. Choose another category before removing this one.',
+        );
+        return;
+      }
+      preparedNextCardRef.current = null;
+      setState((prev) =>
+        updateStatePracticeSelection(
+          prev,
+          togglePracticeCategorySelection(prev.practiceSelection, categoryId),
+        ),
       );
-      return;
-    }
-    applyPracticeSelection(
-      (selection) => togglePracticeCategorySelection(selection, categoryId),
-      `${category.label} ${wasSelected ? 'removed from' : 'added to'} Practice.`,
-      'Keep at least one category on, or choose another category first.',
-    );
-  }
-
-  function setPracticeSelectionFilter(filterId, value) {
-    const filter = PRACTICE_FILTERS.find((item) => item.id === filterId);
-    const option = filter?.options.find((item) => item.id === value);
-    if (!filter || !option) return;
-    applyPracticeSelection(
-      (selection) => setPracticeFilterSelection(selection, filterId, value),
-      `${filter.label} filter set to ${option.label}.`,
-      `No forms match ${option.label} with the current categories and filters.`,
-    );
-  }
-
-  function togglePracticeSelectionType(typeId) {
-    const type = CARD_TYPE_BY_ID.get(typeId);
-    if (!type) return;
-    const category = practiceCategoryForType(typeId);
-    if (!category) return;
-    const normalized = normalizePracticeSelection(state.practiceSelection);
-    const categoryActive = normalized.selectedCategoryIds.includes(category.id);
-    const wasSelected =
-      categoryActive && normalized.selectedTypeIdsByCategory[category.id]?.includes(typeId);
-    const conflicts = practiceFilterConflictsForType(typeId, normalized.filters);
-    if (!wasSelected && conflicts.length) {
-      const currentFilters = conflicts
-        .map((conflict) => `${conflict.label}: ${conflict.valueLabel}`)
-        .join(' and ');
-      const resetFilters = conflicts.map((conflict) => conflict.label).join(' and ');
       setSelectionStatus(
-        `${type.label} does not match ${currentFilters}. Set ${resetFilters} to All first.`,
+        `${category.label} ${wasSelected ? 'removed from' : 'added to'} Practice.`,
       );
-      return;
-    }
-    applyPracticeSelection(
-      (selection) =>
-        categoryActive
-          ? togglePracticeTypeSelection(selection, typeId)
-          : addPracticeTypeSelection(selection, typeId),
-      `${type.label} ${wasSelected ? 'removed from' : 'added to'} Practice.`,
-      'Keep at least one matching exact form, or relax a quick filter first.',
-    );
-  }
+    },
+    [setState, state.practiceSelection],
+  );
 
   function speakJapaneseLocal(text, rateVal = 0.85) {
     // Prefer a recorded clip with TTS fallback (improvement #18).
@@ -1295,67 +1350,139 @@ export default function StudyView({ mode = 'practice' }) {
     );
   }
 
+  const exerciseGridClass = transformationMode
+    ? ''
+    : 'grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]';
+  const formPanel = !transformationMode && (
+    <FormStrengthPanel
+      rows={formStrengthRows}
+      selection={state.practiceSelection}
+      currentCategoryId={
+        practiceCategoryForType(reverseDrill ? sourceTypeForReading : current?.type)?.id
+      }
+      onToggleCategory={togglePracticeCategory}
+      onSkipToExercise={current ? focusExercise : undefined}
+      statusMessage={selectionStatus}
+      feedback={current && phase === 'reviewing' ? reviewRecord?.formStrengthChange : null}
+    />
+  );
+
   if (!current) {
-    const hasSessionFilter = !!(sessionFilterWord || sessionFilterFormGroupId);
+    const focusedWord = sessionFilterWord || focusWordLock;
+    const hasSessionFilter = !!(focusedWord || sessionFilterFormGroupId);
+    const incompatibleWord =
+      focusedWord &&
+      !wordSweep &&
+      !transformationMode &&
+      !practiceTypesForItem(focusedWord, enabledTypes, practicePrefs).length;
+    const recoveryGroup = PRACTICE_CATEGORY_BY_ID.get(
+      focusedWord && isAdjective(focusedWord) ? 'adjectives' : 'core-forms',
+    );
+    const recoveryTypes = incompatibleWord
+      ? wordSweepTypeIdsFor(
+          state,
+          focusedWord,
+          reviewTypeIdsForState(state, recoveryGroup.typeIds),
+          practicePrefs,
+        )
+      : [];
     return (
-      <div className="space-y-4">
-        {!transformationMode && (
-          <PracticeSelector
-            selection={state.practiceSelection}
-            onToggleCategory={togglePracticeCategory}
-            onSetFilter={setPracticeSelectionFilter}
-            onToggleType={togglePracticeSelectionType}
-            statusMessage={selectionStatus}
-          />
-        )}
-        {hasSessionFilter && (
-          <StudyFocusBar
-            allWords={verbs}
-            sessionFilterWord={sessionFilterWord}
-            onWordChange={chooseFocusWord}
-            sessionFilterFormGroupId={sessionFilterFormGroupId}
-            onFormGroupChange={chooseFocusFormGroup}
-          />
-        )}
-        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-12 text-center">
-          {hasSessionFilter ? (
-            <>
-              <p className="text-stone-600 dark:text-stone-300 mb-2">No cards for this focus</p>
-              <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
-                Try a different word or form type.
-              </p>
-              <button
-                onClick={() => {
-                  setSessionFilterWord(null);
-                  setSessionFilterFormGroupId(null);
-                  onFocusConsumed?.();
-                }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
-              >
-                Clear focus
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="text-stone-600 dark:text-stone-300 mb-2">No cards available</p>
-              <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
-                No words are available for this selection. Choose another practice topic or restore
-                words from Tools.
-              </p>
-              <button
-                onClick={() => setTab('tools')}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
-              >
-                Open Tools
-              </button>
-            </>
+      <div className={transformationMode ? 'mx-auto max-w-3xl' : 'mx-auto max-w-6xl'}>
+        <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 lg:w-full">
+          {hasSessionFilter && (
+            <StudyFocusBar
+              allWords={verbs}
+              sessionFilterWord={sessionFilterWord}
+              onWordChange={chooseFocusWord}
+              sessionFilterFormGroupId={sessionFilterFormGroupId}
+              onFormGroupChange={chooseFocusFormGroup}
+            />
           )}
+          <div key="practice-exercise" className={exerciseGridClass}>
+            {formPanel}
+            <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center dark:border-stone-800 dark:bg-stone-900 lg:col-start-1 lg:row-start-1">
+              {incompatibleWord && recoveryTypes.length ? (
+                <div className="space-y-4 text-left">
+                  <h2 className="font-semibold text-stone-800 dark:text-stone-100">
+                    Choose compatible forms for <span lang="ja">{focusedWord.dict}</span>
+                  </h2>
+                  <p className="text-sm text-stone-600 dark:text-stone-300">
+                    This word uses the {groupDisplayLabel(focusedWord.group)} pattern. Your selected
+                    forms ({enabledTypes.map((type) => getTypeInfo(type).label).join(', ')}) do not
+                    apply to it.
+                  </p>
+                  <p className="text-sm text-stone-600 dark:text-stone-300">
+                    Practicing {recoveryGroup.label} will replace your selection with these{' '}
+                    {recoveryTypes.length} forms and keep this word selected:
+                  </p>
+                  <ul className="list-disc pl-5 text-sm text-stone-600 dark:text-stone-300">
+                    {recoveryTypes.map((type) => (
+                      <li key={type}>{getTypeInfo(type).label}</li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetActiveAttempt();
+                        setSessionFilterFormGroupId(null);
+                        onFocusConsumed?.();
+                        setState((prev) =>
+                          updateStatePracticeSelection(
+                            prev,
+                            practiceSelectionForTypeIds(recoveryTypes),
+                          ),
+                        );
+                      }}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
+                    >
+                      Practice {recoveryGroup.label}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToOverview}
+                      className="px-4 py-2 border border-stone-200 dark:border-stone-800 rounded-lg text-sm"
+                    >
+                      Keep selected forms; choose another word
+                    </button>
+                  </div>
+                </div>
+              ) : hasSessionFilter ? (
+                <>
+                  <p className="text-stone-600 dark:text-stone-300 mb-2">No cards for this focus</p>
+                  <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
+                    Try a different word or form type.
+                  </p>
+                  <button
+                    onClick={returnToOverview}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
+                  >
+                    Clear focus
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-stone-600 dark:text-stone-300 mb-2">No cards available</p>
+                  <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
+                    No words are available for this selection. Choose another form or restore words
+                    from Tools.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => (openToolsTab ? openToolsTab('words') : setTab('tools'))}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
+                  >
+                    Open Tools
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 
-  const expected = reverseDrill ? current.verb.reading : sourceForm;
   const practicedType = reverseDrill ? sourceTypeForReading : current.type;
   const contextualPracticeStats = transformationMode
     ? null
@@ -1372,9 +1499,9 @@ export default function StudyView({ mode = 'practice' }) {
   const targetEnglish = reverseDrill
     ? exerciseEnglishForForm(current.verb, null)
     : exerciseEnglishForForm(current.verb, current.type);
-  const spokenAnswerTargets = reverseDrill
-    ? [current.verb.reading, current.verb.dict]
-    : [expected, surfaceFormFor(current.verb, current.type)];
+  const spokenAnswerTargets = [expected, writtenAnswer];
+  const matchesTypedAnswer = (normalized) =>
+    normalized === expected || normalized === normalizedWrittenAnswer;
   const speechMatch =
     answerMode === 'speak' && answer.trim()
       ? spokenAnswerResult(spokenAnswerTargets, answer)
@@ -1435,17 +1562,13 @@ export default function StudyView({ mode = 'practice' }) {
   const minimalPairFeedback = minimalPairSetForCurrent
     ? minimalPairFeedbackForCard(minimalPairSetForCurrent, current.verb, current.type)
     : null;
-  const reviewLimit = activeReviewLimitFromPrefs(practicePrefs);
-  const reviewsDone = Math.max(0, (state.session.reviewed || 0) - reviewBase);
   const runStats = sessionRunStats(state.session, runBase);
-  const reviewSetComplete = reviewLimit > 0 && reviewsDone >= reviewLimit;
-  const wordSweepComplete = !!wordSweep?.complete;
-  const reviewComplete = wordSweepComplete;
   const hidePromptText = listeningPrompt && phase === 'answering' && !showPromptText;
   const hideEnglishMeaning = englishHintsHidden && phase === 'answering';
   // Guided kana is now an in-box "reveal next" action, not a separate mode.
   const guidedKana = false;
   const liveKana = typedAnswerMode && !reverseDrill && liveKanaHelpEnabled;
+  const showLiveKana = liveKana && canCoachKanaInput(answer);
   const coachPreview = toHiragana(answer);
   const coachProgress = toHiraganaProgress(answer);
   const preview = coachPreview;
@@ -1465,7 +1588,7 @@ export default function StudyView({ mode = 'practice' }) {
         : coachTypedCount > expectedKanaCount
           ? 'Extra kana after the answer.'
           : '';
-  const liveCells = liveKana
+  const liveCells = showLiveKana
     ? kanaCoachCells(expected, answer, coachRevealed, holdKanaFeedback, greenRevealed)
     : [];
   const liveWrongIndex = liveCells.findIndex((c) => c.state === 'wrong' || c.state === 'extra');
@@ -1478,7 +1601,7 @@ export default function StudyView({ mode = 'practice' }) {
         ? ''
         : '';
   const liveAnswerTone =
-    liveKana && phase === 'answering'
+    showLiveKana && phase === 'answering'
       ? liveWrongIndex >= 0
         ? 'wrong'
         : preview === expected
@@ -1491,7 +1614,7 @@ export default function StudyView({ mode = 'practice' }) {
       : liveAnswerTone === 'correct'
         ? 'border-emerald-400 dark:border-emerald-700 focus:border-emerald-500 dark:focus:border-emerald-600'
         : 'border-stone-200 dark:border-stone-800 focus:border-indigo-500';
-  const answerInputClassName = `flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 ${answerInputBorderClass} rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 caret-stone-800 dark:caret-stone-100 focus:outline-none transition`;
+  const answerInputClassName = `flex-1 min-w-0 px-4 py-3 text-xl text-center border-2 ${answerInputBorderClass} rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 caret-stone-800 dark:caret-stone-100 focus-visible:ring-2 focus-visible:ring-indigo-500/40 transition`;
   const answerFeedbackClassName =
     liveAnswerTone === 'wrong'
       ? 'text-rose-700 dark:text-rose-400'
@@ -1559,7 +1682,14 @@ export default function StudyView({ mode = 'practice' }) {
       lastAttemptId: eventId,
     };
     const storedCard = reverseDrill
-      ? withReadingSourceTypeStat(gradedCard, progressTypeId, correct, gradedAt, eventId)
+      ? withReadingSourceTypeStat(
+          gradedCard,
+          progressTypeId,
+          correct,
+          gradedAt,
+          eventId,
+          baseState.cards[rid],
+        )
       : gradedCard;
     const submittedMistake = nextMistakes?.[0];
     const mistakes = correct
@@ -1601,9 +1731,7 @@ export default function StudyView({ mode = 'practice' }) {
     return {
       ...graded,
       cards: { ...baseState.cards, [rid]: storedCard },
-      retryQueue: correct
-        ? (baseState.retryQueue || []).filter((id) => id !== rid)
-        : [...new Set([...(baseState.retryQueue || []), rid])].slice(-20),
+      ...recordPracticeRetry(baseState, currentPracticeKey, { at: gradedAt, eventId, correct }),
       verbStats,
       readiness: recordReadinessAttempt(baseState.readiness, readinessRuleId, {
         correct,
@@ -1629,11 +1757,14 @@ export default function StudyView({ mode = 'practice' }) {
         responseMs,
         mode: listeningPrompt ? 'listening' : answerMode,
         at: gradedAt,
+        word: dict,
+        source: 'practice',
       }),
     };
   }
 
   function buildRunAnswerRecord({
+    gradedState,
     correct,
     submittedAnswer: answerSnapshot = '',
     reviewChoiceLabel: choiceLabel = '',
@@ -1642,6 +1773,14 @@ export default function StudyView({ mode = 'practice' }) {
     mistakeDiagnosis = null,
   }) {
     if (!current) return null;
+    const categoryId = practiceCategoryForType(practicedType)?.id;
+    const strengthBefore = formStrengthRows.find((row) => row.categoryId === categoryId);
+    const strengthAfter =
+      strengthBefore && gradedState
+        ? buildCategoryStrengthRows(buildFormStrengthRows(gradedState)).find(
+            (row) => row.categoryId === categoryId,
+          )
+        : null;
     const explanationSnapshot = transformationReviewExplanation({
       item: current.verb,
       type: practicedType,
@@ -1657,6 +1796,13 @@ export default function StudyView({ mode = 'practice' }) {
       word: { ...current.verb },
       cardType: current.type,
       practicedType,
+      formStrengthChange: strengthAfter
+        ? {
+            categoryId,
+            beforeScore: strengthBefore.score,
+            afterScore: strengthAfter.score,
+          }
+        : null,
       promptType: sourceTypeId,
       promptForm: promptSourceForm,
       typeLabel: typeInfo.label || sessionOutcomeLabel(current),
@@ -1666,6 +1812,10 @@ export default function StudyView({ mode = 'practice' }) {
       cardOrigin: cardOriginForStudyCard(current),
       selectionReason: current.selectionReason || null,
       submittedAnswer: answerSnapshot,
+      sentencePrompt:
+        sentencePrompt?.mode === 'forward-cloze'
+          ? { ...sentencePrompt, cloze: { ...sentencePrompt.cloze } }
+          : null,
       reviewChoiceLabel: choiceLabel,
       revealedMiss: wasRevealed,
       correct,
@@ -1685,7 +1835,8 @@ export default function StudyView({ mode = 'practice' }) {
         !mistake.resolved &&
         mistake.dict === current?.verb?.dict &&
         mistake.group === current?.verb?.group &&
-        mistake.type === current?.type,
+        mistake.type === current?.type &&
+        (!reverseDrill || mistake.promptType === sourceTypeForReading),
     );
     if (!matches.length) return mistakes;
     return matches.reduce(
@@ -1772,53 +1923,6 @@ export default function StudyView({ mode = 'practice' }) {
     }
   }
 
-  function rememberSessionCard(cardId) {
-    if (!cardId) return;
-    recentCardIdsRef.current = [
-      cardId,
-      ...recentCardIdsRef.current.filter((id) => id !== cardId),
-    ].slice(0, REVIEW_SESSION_HISTORY_SIZE);
-  }
-
-  function selectNextReviewCard(nextState, lastCardId, optionOverrides = {}) {
-    rememberSessionCard(lastCardId);
-    return selectNext(
-      nextState,
-      practiceWords,
-      enabledTypes,
-      lastCardId,
-      practicePrefs,
-      practiceRuleCandidates,
-      {
-        ...reviewSelectionOptions,
-        ...optionOverrides,
-        recentCardIds: recentCardIdsRef.current,
-      },
-    );
-  }
-
-  function prepareLikelyNextCard(nextState, lastCardId, sweepStep = null, optionOverrides = {}) {
-    if (sweepStep?.nextCard) {
-      preparedNextCardRef.current = null;
-      preloadSentenceForCard(sweepStep.nextCard);
-      return sweepStep.nextCard;
-    }
-    const nextCard = selectNextReviewCard(nextState, lastCardId, optionOverrides);
-    if (nextCard) {
-      preparedNextCardRef.current = { lastCardId, card: nextCard };
-      preloadSentenceForCard(nextCard);
-    } else {
-      preparedNextCardRef.current = null;
-    }
-    return nextCard;
-  }
-
-  function consumePreparedNextCard(lastCardId) {
-    const prepared = preparedNextCardRef.current;
-    preparedNextCardRef.current = null;
-    return prepared?.lastCardId === lastCardId ? prepared.card : null;
-  }
-
   function nextWordSweepStep(sweep, nextState, typeId, correct, { holdNext = false } = {}) {
     if (!sweep?.word || !typeId) return { sweep, nextCard: null };
     const completed = new Set(sweep.completedTypeIds || []);
@@ -1848,27 +1952,8 @@ export default function StudyView({ mode = 'practice' }) {
       nextTypeId: holdNext ? nextTypeId : null,
       complete: !nextTypeId && missed.size === 0,
     };
-    const nextCard = nextTypeId
-      ? withCardOrigin(
-          buildFocusCard(nextState, sweep.word, nextTypeId),
-          repeatPass ? 'missed' : null,
-        )
-      : null;
+    const nextCard = holdNext ? null : heldWordSweepCard({ ...nextSweep, nextTypeId }, nextState);
     return { sweep: nextSweep, nextCard };
-  }
-
-  function consumeHeldWordSweepCard(nextState = state) {
-    if (!wordSweep?.word || !wordSweep.nextTypeId) return null;
-    const card = withCardOrigin(
-      buildFocusCard(nextState, wordSweep.word, wordSweep.nextTypeId),
-      wordSweep.repeatPass ? 'missed' : null,
-    );
-    setWordSweep((currentSweep) =>
-      currentSweep?.nextTypeId === wordSweep.nextTypeId
-        ? { ...currentSweep, nextTypeId: null }
-        : currentSweep,
-    );
-    return card;
   }
 
   function resetActiveAttempt() {
@@ -1878,7 +1963,7 @@ export default function StudyView({ mode = 'practice' }) {
     }
     preparedNextCardRef.current = null;
     stopSpeechRecognition();
-    recentCardIdsRef.current = [];
+    recentCardHistoryRef.current = { exercise: null, ids: [] };
     setAnswer('');
     setPhase('answering');
     setCoachRevealed(0);
@@ -1965,30 +2050,53 @@ export default function StudyView({ mode = 'practice' }) {
     setCoachChatOpen(true);
   }
 
+  function advanceFromReview(automatic = false) {
+    if (!current || phase !== 'reviewing') return;
+    setAnswer('');
+    setCoachRevealed(0);
+    setSelfCheckOpen(false);
+    setStepHint('');
+    setHintMasked(false);
+    setHintRevealed(false);
+    setCoachChatOpen(false);
+    hadKanaMistakeRef.current = false;
+    wrongSnapshotRef.current = null;
+    usedAnswerHelpRef.current = false;
+    refocusAfterAutoAdvanceRef.current = automatic;
+    setWasCorrected(false);
+    setPhase('answering');
+    if (reviewSetComplete || reviewComplete) return;
+
+    const prepared = preparedNextCardRef.current;
+    preparedNextCardRef.current = null;
+    const nextCard =
+      (prepared?.exercise === current ? prepared.card : null) ||
+      heldWordSweepCard(wordSweep, state) ||
+      selectNextReviewCard(state, current.id);
+    if (wordSweep?.nextTypeId) {
+      setWordSweep((sweep) =>
+        sweep?.nextTypeId === wordSweep.nextTypeId ? { ...sweep, nextTypeId: null } : sweep,
+      );
+    }
+    setCurrent(nextCard);
+  }
+
+  function scheduleAutoAdvance() {
+    autoAdvanceRef.current = setTimeout(() => {
+      autoAdvanceRef.current = null;
+      advanceReviewRef.current?.(true);
+    }, CORRECT_AUTO_ADVANCE_MS);
+  }
+
   function submit(choiceValue, options = {}) {
+    if (answerComposingRef.current && choiceValue === undefined) return;
     if (autoAdvanceRef.current) {
       clearTimeout(autoAdvanceRef.current);
       autoAdvanceRef.current = null;
     }
     if (options.spoken) stopSpeechRecognition();
     if (phase === 'reviewing') {
-      setAnswer('');
-      setCoachRevealed(0);
-      setSelfCheckOpen(false);
-      setStepHint('');
-      setHintMasked(false);
-      setHintRevealed(false);
-      setCoachChatOpen(false);
-      hadKanaMistakeRef.current = false;
-      wrongSnapshotRef.current = null;
-      usedAnswerHelpRef.current = false;
-      setWasCorrected(false);
-      setPhase('answering');
-      if (!reviewSetComplete && !reviewComplete) {
-        const sweepCard = consumeHeldWordSweepCard(state);
-        const preparedCard = sweepCard ? null : consumePreparedNextCard(current.id);
-        setCurrent(sweepCard || preparedCard || selectNextReviewCard(state, current.id));
-      }
+      advanceFromReview();
       return;
     }
     const raw = choiceValue !== undefined ? choiceValue : answer;
@@ -2005,7 +2113,9 @@ export default function StudyView({ mode = 'practice' }) {
         : dictionaryAnswerMatches(raw, current.verb)
       : spoken
         ? spokenAnswerResult(spokenAnswerTargets, raw).ok
-        : normalized === expected;
+        : fromTypedInput
+          ? matchesTypedAnswer(normalized)
+          : raw === expected;
     const ok = finalOk && (spoken || (!hadKanaMistakeRef.current && !usedAnswerHelpRef.current));
     if (choiceValue !== undefined) setAnswer(raw);
     const rid = current.id;
@@ -2042,6 +2152,7 @@ export default function StudyView({ mode = 'practice' }) {
     const runRecord = buildRunAnswerRecord({
       correct: ok,
       submittedAnswer: submittedForReview,
+      gradedState: nextState,
       mistakeDiagnosis,
       wasCorrected: finalOk && !ok,
     });
@@ -2053,35 +2164,7 @@ export default function StudyView({ mode = 'practice' }) {
     setPhase('reviewing');
     const reviewWillComplete =
       sweepStep?.sweep?.complete || (reviewLimit > 0 && reviewsDone + 1 >= reviewLimit);
-    const likelyNextCard = reviewWillComplete
-      ? null
-      : prepareLikelyNextCard(nextState, current.id, sweepStep);
-    if (ok && autoAdvanceCorrect && !reviewWillComplete) {
-      autoAdvanceRef.current = setTimeout(() => {
-        autoAdvanceRef.current = null;
-        setAnswer('');
-        setCoachRevealed(0);
-        setSelfCheckOpen(false);
-        setStepHint('');
-        setHintMasked(false);
-        setHintRevealed(false);
-        setCoachChatOpen(false);
-        hadKanaMistakeRef.current = false;
-        wrongSnapshotRef.current = null;
-        usedAnswerHelpRef.current = false;
-        refocusAfterAutoAdvanceRef.current = true;
-        setWasCorrected(false);
-        setPhase('answering');
-        if (sweepStep?.nextCard) {
-          setWordSweep((currentSweep) =>
-            currentSweep?.nextTypeId === sweepStep.sweep.nextTypeId
-              ? { ...currentSweep, nextTypeId: null }
-              : currentSweep,
-          );
-        }
-        setCurrent(likelyNextCard || selectNextReviewCard(nextState, current.id));
-      }, CORRECT_AUTO_ADVANCE_MS);
-    }
+    if (ok && autoAdvanceCorrect && !reviewWillComplete) scheduleAutoAdvance();
   }
 
   function skipCurrent() {
@@ -2103,7 +2186,8 @@ export default function StudyView({ mode = 'practice' }) {
       ? nextWordSweepStep(wordSweep, nextState, current.type, false)
       : null;
     if (sweepStep) setWordSweep(sweepStep.sweep);
-    const likelyNextCard = prepareLikelyNextCard(nextState, current.id, sweepStep);
+    const nextCard = sweepStep?.nextCard || selectNextReviewCard(nextState, current.id);
+    preloadSentenceForCard(nextCard);
     if (!transformationMode)
       setState((previous) => ({
         ...previous,
@@ -2122,7 +2206,7 @@ export default function StudyView({ mode = 'practice' }) {
     setWasCorrected(false);
     setPhase('answering');
     setWasCorrect(false);
-    setCurrent(likelyNextCard || selectNextReviewCard(nextState, current.id));
+    setCurrent(nextCard);
   }
 
   function removeCurrentWordFromReviews() {
@@ -2183,6 +2267,7 @@ export default function StudyView({ mode = 'practice' }) {
     const runRecord = buildRunAnswerRecord({
       correct: ok,
       submittedAnswer: '',
+      gradedState: nextState,
       reviewChoiceLabel: label,
       revealedMiss: !ok,
       mistakeDiagnosis,
@@ -2195,35 +2280,7 @@ export default function StudyView({ mode = 'practice' }) {
     setPhase('reviewing');
     const reviewWillComplete =
       sweepStep?.sweep?.complete || (reviewLimit > 0 && reviewsDone + 1 >= reviewLimit);
-    const likelyNextCard = reviewWillComplete
-      ? null
-      : prepareLikelyNextCard(nextState, current.id, sweepStep);
-    if (ok && autoAdvanceCorrect && !reviewWillComplete) {
-      autoAdvanceRef.current = setTimeout(() => {
-        autoAdvanceRef.current = null;
-        setAnswer('');
-        setCoachRevealed(0);
-        setSelfCheckOpen(false);
-        setStepHint('');
-        setHintMasked(false);
-        setHintRevealed(false);
-        setCoachChatOpen(false);
-        hadKanaMistakeRef.current = false;
-        wrongSnapshotRef.current = null;
-        usedAnswerHelpRef.current = false;
-        refocusAfterAutoAdvanceRef.current = true;
-        setWasCorrected(false);
-        setPhase('answering');
-        if (sweepStep?.nextCard) {
-          setWordSweep((currentSweep) =>
-            currentSweep?.nextTypeId === sweepStep.sweep.nextTypeId
-              ? { ...currentSweep, nextTypeId: null }
-              : currentSweep,
-          );
-        }
-        setCurrent(likelyNextCard || selectNextReviewCard(nextState, current.id));
-      }, CORRECT_AUTO_ADVANCE_MS);
-    }
+    if (ok && autoAdvanceCorrect && !reviewWillComplete) scheduleAutoAdvance();
   }
 
   function revealAnswer() {
@@ -2262,12 +2319,10 @@ export default function StudyView({ mode = 'practice' }) {
       ? nextWordSweepStep(wordSweep, nextState, current.type, false, { holdNext: true })
       : null;
     if (sweepStep) setWordSweep(sweepStep.sweep);
-    const reviewWillComplete =
-      sweepStep?.sweep?.complete || (reviewLimit > 0 && reviewsDone + 1 >= reviewLimit);
-    if (!reviewWillComplete) prepareLikelyNextCard(nextState, current.id, sweepStep);
     const runRecord = buildRunAnswerRecord({
       correct: false,
       submittedAnswer: '',
+      gradedState: nextState,
       reviewChoiceLabel: "I don't know",
       revealedMiss: true,
       mistakeDiagnosis,
@@ -2315,7 +2370,7 @@ export default function StudyView({ mode = 'practice' }) {
   }
 
   function rememberKanaMistake(nextAnswer, enabled) {
-    if (!enabled) return;
+    if (!enabled || !canCoachKanaInput(nextAnswer)) return;
     const cells = kanaCoachCells(expected, nextAnswer, coachRevealed, true);
     if (cells.some((c) => c.state === 'wrong' || c.state === 'extra')) {
       if (!hadKanaMistakeRef.current) wrongSnapshotRef.current = nextAnswer;
@@ -2324,21 +2379,22 @@ export default function StudyView({ mode = 'practice' }) {
   }
 
   function updateTypedAnswer(nextAnswer, options = {}) {
-    rememberKanaMistake(nextAnswer, options.trackKanaMistake !== false);
     setAnswer(nextAnswer);
+    if (answerComposingRef.current) return;
+    rememberKanaMistake(nextAnswer, options.trackKanaMistake !== false);
     if (
-      !answerComposingRef.current &&
       liveKana &&
       phase === 'answering' &&
       !!expected &&
-      toHiragana(nextAnswer) === expected
+      matchesTypedAnswer(toHiragana(nextAnswer))
     ) {
       submit(nextAnswer, { fromTypedInput: true });
     }
   }
 
   function updateAnswerFromInput(event, options = {}) {
-    const nextAnswer = event.nativeEvent?.isComposing
+    if (event.nativeEvent?.isComposing) answerComposingRef.current = true;
+    const nextAnswer = answerComposingRef.current
       ? event.target.value
       : toKanaInputValue(event.target.value);
     updateTypedAnswer(nextAnswer, options);
@@ -2558,6 +2614,18 @@ export default function StudyView({ mode = 'practice' }) {
   // text, an optional "Discuss further" AI chat trigger, and the chat itself.
   // Each mode supplies its own step-coach button (styled to fit its layout) that
   // calls showStepHint().
+  const currentHint = stepHint
+    ? stepCoachHint(current.verb, current.type, answer, hintRevealed)
+    : null;
+  const currentHintText = currentHint
+    ? transformationMode
+      ? transformationHintFromBase(currentHint, {
+          reverseDrill,
+          sourceInfo: sourceTypeInfo,
+          targetInfo: targetTypeInfo,
+        }).text
+      : currentHint.text
+    : '';
   const stepHintButtonLabel = hintMasked || hintRevealed ? 'Reveal steps' : 'Hint';
   const hintDisclosure =
     !reverseDrill && (stepHint || (geminiKey && (stepHint || coachChatOpen))) ? (
@@ -2568,7 +2636,7 @@ export default function StudyView({ mode = 'practice' }) {
             style={{ whiteSpace: 'pre-wrap' }}
             className="w-full rounded-lg border border-indigo-100 dark:border-indigo-800/40 bg-indigo-50 dark:bg-indigo-950/20 px-3 py-2 text-xs text-stone-700 dark:text-stone-300 text-left max-h-40 overflow-y-auto"
           >
-            {stepHint}
+            {currentHintText}
           </div>
         )}
         {geminiKey && stepHint && !coachChatOpen && (
@@ -2599,6 +2667,8 @@ export default function StudyView({ mode = 'practice' }) {
   const referenceLaunch = launchContext;
 
   function returnToReference() {
+    setLookupReturn?.(referenceLaunch?.lookupReturn || null);
+    setPracticePrefs((prev) => clearBoundedReviewPrefs(prev));
     setLaunchContext(null);
     setFocusWordLock(null);
     setWordSweep(null);
@@ -2614,7 +2684,10 @@ export default function StudyView({ mode = 'practice' }) {
     });
     if (Array.isArray(next.wordListIds)) {
       next.wordListIds = next.wordListIds.filter(
-        (id) => id !== 'repair-drill' && !String(id || '').startsWith('list-review-rec-'),
+        (id) =>
+          id !== 'focus-word' &&
+          id !== 'repair-drill' &&
+          !String(id || '').startsWith('list-review-rec-'),
       );
     }
     return next;
@@ -2660,7 +2733,7 @@ export default function StudyView({ mode = 'practice' }) {
         kicker: wordSweep
           ? 'Word form sweep'
           : referenceLaunch
-            ? 'Reference drill'
+            ? 'Lookup drill'
             : 'Focused practice',
         title: focusBannerWord.dict,
         lang: 'ja',
@@ -2673,7 +2746,7 @@ export default function StudyView({ mode = 'practice' }) {
         ]
           .filter(Boolean)
           .join(' · '),
-        exitLabel: referenceLaunch ? 'Back to reference' : 'Exit focus',
+        exitLabel: referenceLaunch ? 'Back to Lookup' : 'Exit focus',
         onExit: referenceLaunch ? returnToReference : returnToOverview,
       }
     : null;
@@ -2696,8 +2769,8 @@ export default function StudyView({ mode = 'practice' }) {
       : currentOriginMeta.label;
 
   return (
-    <div className={transformationMode ? 'mx-auto max-w-3xl' : 'mx-auto max-w-3xl'}>
-      <div className="order-1 min-w-0 space-y-4 xl:w-full">
+    <div className={transformationMode ? 'mx-auto max-w-4xl' : 'mx-auto max-w-6xl'}>
+      <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 lg:w-full">
         {focusBanner && (
           <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 px-5 py-4 dark:border-indigo-800 dark:bg-indigo-950/20">
             <div className="flex items-start justify-between gap-3">
@@ -2777,31 +2850,83 @@ export default function StudyView({ mode = 'practice' }) {
             </div>
           </div>
         )}
-        {!transformationMode && (
-          <PracticeSelector
-            selection={state.practiceSelection}
-            onToggleCategory={togglePracticeCategory}
-            onSetFilter={setPracticeSelectionFilter}
-            onToggleType={togglePracticeSelectionType}
-            statusMessage={selectionStatus}
-          />
+        {transformationMode && (
+          <section
+            aria-label="Transform settings"
+            className="rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 dark:border-stone-800 dark:bg-stone-900"
+          >
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Transform
+                </h3>
+                <span className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
+                  {state.transformation?.correct || 0} right /{' '}
+                  {state.transformation?.attempted || 0}{' '}
+                  {(state.transformation?.attempted || 0) === 1 ? 'attempt' : 'attempts'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  role="group"
+                  aria-label="Answer style"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-950"
+                >
+                  <span className="px-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                    Answer
+                  </span>
+                  {ANSWER_STYLE_OPTIONS.map((option) => {
+                    const active = answerMode === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setAnswerStyle(option.id)}
+                        aria-pressed={active}
+                        className={`min-h-8 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'bg-stone-800 text-white dark:bg-indigo-600'
+                            : 'text-stone-600 hover:bg-white dark:text-stone-400 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {typedAnswerMode && !reverseDrill && (
+                  <button
+                    type="button"
+                    onClick={toggleKanaHelp}
+                    aria-pressed={liveKanaHelpEnabled}
+                    className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                      liveKanaHelpEnabled
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
+                        : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
+                    }`}
+                  >
+                    Kana help {liveKanaHelpEnabled ? 'on' : 'off'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
         )}
         {!transformationMode && (
-          <details className="rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-stone-700 dark:text-stone-200">
-              <span>Answer settings</span>
-              <span className="text-xs font-medium text-stone-500">
-                {ANSWER_STYLE_OPTIONS.find((option) => option.id === answerMode)?.label || 'Type'} ·
-                Kana {liveKanaHelpEnabled ? 'on' : 'off'} · Sentence {sentenceMode ? 'on' : 'off'}
-              </span>
-            </summary>
-            <div className="flex flex-col gap-3 border-t border-stone-100 px-3 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-stone-800">
+          <section
+            aria-label="Answer settings"
+            className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 dark:border-stone-800 dark:bg-stone-900"
+          >
+            <h2 className="sr-only">Answer settings</h2>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div
                 role="group"
                 aria-label="Answer style"
                 className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-950"
               >
-                <span className="px-1.5 text-xs font-medium text-stone-600">Answer</span>
+                <span className="px-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                  Answer
+                </span>
                 {ANSWER_STYLE_OPTIONS.map((option) => {
                   const active = answerMode === option.id;
                   return (
@@ -2810,7 +2935,7 @@ export default function StudyView({ mode = 'practice' }) {
                       type="button"
                       onClick={() => setAnswerStyle(option.id)}
                       aria-pressed={active}
-                      className={`min-h-8 rounded-md px-2 py-1 text-xs font-medium transition ${
+                      className={`min-h-8 rounded-md px-2.5 py-1 text-xs font-medium transition ${
                         active
                           ? 'bg-stone-800 text-white dark:bg-indigo-600'
                           : 'text-stone-600 hover:bg-white dark:text-stone-400 dark:hover:bg-stone-800'
@@ -2830,7 +2955,7 @@ export default function StudyView({ mode = 'practice' }) {
                     className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                       liveKanaHelpEnabled
                         ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
-                        : 'border-stone-200 text-stone-600 dark:border-stone-800 dark:text-stone-400'
+                        : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
                     }`}
                   >
                     Kana help {liveKanaHelpEnabled ? 'on' : 'off'}
@@ -2843,7 +2968,7 @@ export default function StudyView({ mode = 'practice' }) {
                   className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                     sentenceMode
                       ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
-                      : 'border-stone-200 text-stone-600 dark:border-stone-800 dark:text-stone-400'
+                      : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
                   }`}
                 >
                   Sentence {sentenceMode ? 'on' : 'off'}
@@ -2855,220 +2980,251 @@ export default function StudyView({ mode = 'practice' }) {
                   className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                     autoAdvanceCorrect
                       ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
-                      : 'border-stone-200 text-stone-600 dark:border-stone-800 dark:text-stone-400'
+                      : 'border-stone-200 text-stone-600 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800'
                   }`}
                 >
                   Auto next {autoAdvanceCorrect ? 'on' : 'off'}
                 </button>
-                <button
-                  type="button"
-                  onClick={removeCurrentWordFromReviews}
-                  className="min-h-9 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:border-stone-800 dark:text-stone-400 dark:hover:border-rose-800 dark:hover:bg-rose-950/20 dark:hover:text-rose-300"
-                >
-                  Remove this word
-                </button>
               </div>
             </div>
-          </details>
+          </section>
         )}
-        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
-          <div className="relative px-4 pb-3 pt-14 text-center sm:px-6 sm:pb-8 sm:pt-16">
-            <div className="absolute left-4 right-4 top-4 grid grid-cols-2 items-start gap-x-2 gap-y-1 sm:left-6 sm:right-6 sm:top-8 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0">
-              <span className="justify-self-start rounded-full bg-white/85 px-1.5 py-0.5 text-[9px] text-stone-600 ring-1 ring-stone-200/70 dark:bg-stone-900/85 dark:text-stone-400 dark:ring-stone-700/70">
-                Word level: {currentWordMeta.jlpt}
-              </span>
-              <span
-                aria-label="Current card source"
-                className="col-span-2 row-start-2 min-w-0 justify-self-center sm:col-span-1 sm:col-start-2 sm:row-start-1"
-              >
-                <span
-                  title={currentSourceChipLabel}
-                  className={`block max-w-64 truncate rounded-full border px-2.5 py-1 text-[11px] font-semibold ${currentOriginMeta.chipClass} sm:max-w-[18rem]`}
-                >
-                  {currentSourceChipLabel}
-                </span>
-              </span>
-              <span className="col-start-2 row-start-1 min-w-0 justify-self-end text-right sm:col-start-3">
-                {lessonMetaText && (
-                  <span className="inline-block max-w-full truncate rounded-full bg-white/85 px-1.5 py-0.5 text-[9px] text-stone-600 ring-1 ring-stone-200/70 dark:bg-stone-900/85 dark:text-stone-400 dark:ring-stone-700/70">
-                    {lessonMetaText}
+        <div key="practice-exercise" className={exerciseGridClass}>
+          {formPanel}
+          <div
+            ref={exerciseRef}
+            role={transformationMode ? undefined : 'region'}
+            aria-label={transformationMode ? undefined : 'Practice exercise'}
+            tabIndex={transformationMode ? undefined : -1}
+            className="min-w-0 lg:col-start-1 lg:row-start-1"
+          >
+            <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
+              <div className="px-4 pb-3 pt-4 text-center max-[359px]:pt-2 sm:px-6 sm:pb-6 sm:pt-7">
+                <div className="mb-3 grid grid-cols-2 items-center gap-x-2 gap-y-1 max-[359px]:mb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0">
+                  <span className="justify-self-start rounded-full bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-stone-200/80 dark:bg-stone-950/70 dark:text-stone-400 dark:ring-stone-800">
+                    Word level: {currentWordMeta.jlpt}
                   </span>
-                )}
-              </span>
-            </div>
-            {sentenceUnavailable && (
-              <p className="mx-auto mb-3 max-w-md text-xs leading-relaxed text-stone-500 dark:text-stone-400">
-                No reviewed sentence for this word and form yet. Practice the word below.
-              </p>
-            )}
-            {sentencePrompt && !hidePromptText && (
-              <div
-                className="mx-auto mb-4 max-w-md rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3 py-3 text-left dark:border-indigo-900/50 dark:bg-indigo-950/20 sm:px-4"
-                data-sentence-mode={sentencePrompt.mode}
-              >
-                <ScriptDisplay
-                  view={sentencePromptView}
-                  className="break-words text-base leading-relaxed text-stone-900 dark:text-stone-100 sm:text-lg"
-                  subClassName="mt-1 text-[11px] leading-snug text-stone-600 dark:text-stone-400"
-                  colorHighlight={false}
-                />
-                {sentencePrompt.cue && (
-                  <div className="mt-1.5 text-[11px] leading-snug text-indigo-700 dark:text-indigo-300">
-                    {sentencePrompt.cue}
-                  </div>
-                )}
-                {!hideEnglishMeaning && sentencePrompt.note && (
-                  <div className="mt-1.5 text-[11px] italic leading-snug text-stone-600 dark:text-stone-400">
-                    {sentencePrompt.note}
-                  </div>
-                )}
-              </div>
-            )}
-            {hidePromptText ? (
-              <div className="max-w-md mx-auto rounded-2xl border border-indigo-200 bg-indigo-50 dark:bg-indigo-950/30 px-4 py-5">
-                <div className="text-xs uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold mb-3">
-                  {sentencePrompt?.mode === 'listening-recognition'
-                    ? 'Sentence listening prompt'
-                    : 'Listening prompt'}
-                </div>
-                <div className="flex flex-wrap justify-center gap-2">
-                  <button
-                    onClick={() => speakJapaneseLocal(promptAudioText, 0.85)}
-                    className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm flex items-center gap-1.5"
+                  <span
+                    aria-label="Current card source"
+                    className="col-span-2 row-start-2 min-w-0 justify-self-center sm:col-span-1 sm:col-start-2 sm:row-start-1"
                   >
-                    <IconVolume className="w-4 h-4" />
-                    Replay
-                  </button>
-                  <button
-                    onClick={() => setShowPromptText(true)}
-                    className="px-3 py-2 border border-indigo-200 bg-white/70 hover:bg-white text-indigo-700 rounded-lg text-sm dark:bg-stone-800 dark:border-stone-700 dark:text-stone-300"
-                  >
-                    Show text
-                  </button>
+                    <span
+                      title={currentSourceChipLabel}
+                      className={`block max-w-full rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${currentOriginMeta.chipClass} sm:max-w-[18rem]`}
+                    >
+                      {currentSourceChipLabel}
+                    </span>
+                  </span>
+                  <span className="col-start-2 row-start-1 min-w-0 justify-self-end text-right sm:col-start-3">
+                    {lessonMetaText && (
+                      <span className="inline-block max-w-full truncate rounded-full bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-stone-200/80 dark:bg-stone-950/70 dark:text-stone-400 dark:ring-stone-800">
+                        {lessonMetaText}
+                      </span>
+                    )}
+                  </span>
                 </div>
-              </div>
-            ) : (
-              <>
-                {transformationMode && (
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                    Starting form
+                {sentenceUnavailable && (
+                  <p className="mx-auto mb-3 max-w-md text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+                    No reviewed sentence for this word and form yet. Practice the word below.
+                  </p>
+                )}
+                {sentencePrompt && !hidePromptText && (
+                  <div
+                    className="mx-auto mb-4 max-w-md rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3 py-3 text-left dark:border-indigo-900/50 dark:bg-indigo-950/20 sm:px-4"
+                    data-sentence-mode={sentencePrompt.mode}
+                  >
+                    <ScriptDisplay
+                      view={sentencePromptView}
+                      className="break-words text-base leading-relaxed text-stone-900 dark:text-stone-100 sm:text-lg"
+                      subClassName="mt-1 text-[11px] leading-snug text-stone-600 dark:text-stone-400"
+                      colorHighlight={false}
+                    />
+                    {sentencePrompt.cue && (
+                      <div className="mt-1.5 text-[11px] leading-snug text-indigo-700 dark:text-indigo-300">
+                        {sentencePrompt.cue}
+                      </div>
+                    )}
+                    {!hideEnglishMeaning && sentencePrompt.note && (
+                      <div className="mt-1.5 text-[11px] italic leading-snug text-stone-600 dark:text-stone-400">
+                        {sentencePrompt.note}
+                      </div>
+                    )}
                   </div>
                 )}
-                <ScriptDisplay
-                  view={promptView}
-                  className="mb-1 text-3xl font-medium text-stone-900 dark:text-stone-100 sm:mb-2 sm:text-5xl"
-                  subClassName="text-base text-stone-600"
-                />
-              </>
-            )}
-            {noChangePrompt && !hidePromptText && (
-              <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full border border-amber-200 bg-amber-50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium">
-                Trick: no change needed
-              </div>
-            )}
-            {reverseDrill && !hidePromptText && (
-              <div className="text-xs text-stone-600">Answer with the dictionary form.</div>
-            )}
+                {hidePromptText ? (
+                  <div className="max-w-md mx-auto rounded-2xl border border-indigo-200 bg-indigo-50 dark:bg-indigo-950/30 px-4 py-5">
+                    <div className="text-xs uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold mb-3">
+                      {sentencePrompt?.mode === 'listening-recognition'
+                        ? 'Sentence listening prompt'
+                        : 'Listening prompt'}
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        onClick={() => speakJapaneseLocal(promptAudioText, 0.85)}
+                        className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm flex items-center gap-1.5"
+                      >
+                        <IconVolume className="w-4 h-4" />
+                        Replay
+                      </button>
+                      <button
+                        onClick={() => setShowPromptText(true)}
+                        className="px-3 py-2 border border-indigo-200 bg-white/70 hover:bg-white text-indigo-700 rounded-lg text-sm dark:bg-stone-800 dark:border-stone-700 dark:text-stone-300"
+                      >
+                        Show text
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div data-testid="practice-prompt">
+                    {transformationMode && (
+                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                        Starting form
+                      </div>
+                    )}
+                    <div className="inline-flex items-center justify-center gap-2">
+                      <ScriptDisplay
+                        view={promptView}
+                        className="mb-1 text-3xl font-medium text-stone-900 dark:text-stone-100 sm:mb-2 sm:text-5xl"
+                        subClassName="text-base text-stone-600 dark:text-stone-400"
+                      />
+                      {basePromptAudioText && (
+                        <button
+                          type="button"
+                          onClick={() => speakJapaneseLocal(basePromptAudioText, 0.85)}
+                          aria-label="Play prompt pronunciation"
+                          title="Play pronunciation"
+                          className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-stone-50 text-stone-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300"
+                        >
+                          <IconVolume className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {noChangePrompt && !hidePromptText && (
+                  <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full border border-amber-200 bg-amber-50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-300 text-[11px] font-medium">
+                    Trick: no change needed
+                  </div>
+                )}
+                {reverseDrill && !hidePromptText && (
+                  <div className="text-xs text-stone-600">Answer with the dictionary form.</div>
+                )}
 
-            {!hideEnglishMeaning && (
-              <div className="mt-2 text-sm italic text-stone-600 max-[359px]:hidden">
-                {promptEnglish}
-              </div>
-            )}
+                {!hideEnglishMeaning && (
+                  <div className="mt-2 text-sm italic text-stone-600 max-[359px]:hidden">
+                    {promptEnglish}
+                  </div>
+                )}
 
-            {phase === 'reviewing' && practicePrefs.showWordCategory && (
-              <div className="text-xs text-stone-600 mt-1">
-                {groupDisplayLabel(current.verb.group)} · {wordType}
-                {groupAliasText(current.verb.group)
-                  ? ` · ${groupAliasText(current.verb.group)}`
-                  : ''}
+                {phase === 'reviewing' && practicePrefs.showWordCategory && (
+                  <div className="text-xs text-stone-600 mt-1">
+                    {groupDisplayLabel(current.verb.group)} · {wordType}
+                    {groupAliasText(current.verb.group)
+                      ? ` · ${groupAliasText(current.verb.group)}`
+                      : ''}
+                  </div>
+                )}
+                <div className="mt-3 flex flex-col gap-1 max-[359px]:mt-2 sm:mt-4">
+                  <AnswerInputPanel
+                    sentencePrompt={sentencePrompt}
+                    phase={phase}
+                    transformationMode={transformationMode}
+                    transformationActionLabel={transformationActionLabel}
+                    targetTypeInfo={targetTypeInfo}
+                    answerTaskDetails={answerTaskDetails}
+                    sourceTypeInfo={sourceTypeInfo}
+                    transformationSupportText={transformationSupportText}
+                    transformationContractText={transformationContractText}
+                    taskLabel={taskLabel}
+                    current={current}
+                    practicePrefs={practicePrefs}
+                    transformationRoute={transformationRoute}
+                    minimalPairSetForCurrent={minimalPairSetForCurrent}
+                    activeMinimalPairSet={activeMinimalPairSet}
+                    reviewsDone={reviewsDone}
+                    setPracticePrefs={setPracticePrefs}
+                    setState={setState}
+                    answerMode={answerMode}
+                    selfCheckOpen={selfCheckOpen}
+                    setSelfCheckOpen={setSelfCheckOpen}
+                    skipCurrent={skipCurrent}
+                    expectedView={expectedView}
+                    practicedType={practicedType}
+                    targetEnglish={targetEnglish}
+                    gradeSelfCheck={gradeSelfCheck}
+                    inputRef={inputRef}
+                    answer={answer}
+                    setAnswer={setAnswer}
+                    setSpeechError={setSpeechError}
+                    submit={submit}
+                    speechListening={speechListening}
+                    speechMatch={speechMatch}
+                    speechRecognitionAvailable={speechRecognitionAvailable}
+                    startSpeechAnswer={startSpeechAnswer}
+                    speechError={speechError}
+                    revealAnswer={revealAnswer}
+                    reverseDrill={reverseDrill}
+                    choices={choices}
+                    hideEnglishMeaning={hideEnglishMeaning}
+                    guidedKana={guidedKana}
+                    visibleCoachCells={visibleCoachCells}
+                    kanaMatchDisplay={kanaMatchDisplay}
+                    coachStatus={coachStatus}
+                    coachWrongIndex={coachWrongIndex}
+                    coachPreview={coachPreview}
+                    expected={expected}
+                    showStepHint={showStepHint}
+                    stepHintButtonLabel={stepHintButtonLabel}
+                    hintDisclosure={hintDisclosure}
+                    answerComposingRef={answerComposingRef}
+                    updateAnswerFromInput={updateAnswerFromInput}
+                    commitAnswerComposition={commitAnswerComposition}
+                    answerInputClassName={answerInputClassName}
+                    revealNextKana={revealNextKana}
+                    coachRevealed={coachRevealed}
+                    expectedKanaCount={expectedKanaCount}
+                    liveKana={liveKana}
+                    liveStatus={liveStatus}
+                    answerFeedbackClassName={answerFeedbackClassName}
+                    revealKanaHint={revealKanaHint}
+                    liveKanaHelpEnabled={liveKanaHelpEnabled}
+                    wasCorrect={wasCorrect}
+                    wasCorrected={wasCorrected}
+                    reviewRecord={reviewRecord}
+                    contextStats={contextualPracticeStats}
+                    geminiKey={geminiKey}
+                    nextButtonRef={nextButtonRef}
+                    wordSweep={wordSweep}
+                    openGuideForReviewRule={openGuideForReviewRule}
+                    openLabForReviewRoute={openLabForReviewRoute}
+                    setTab={setTab}
+                    openLearnForRuleRecord={openLearnForRuleRecord}
+                    autoAdvanceCorrect={autoAdvanceCorrect}
+                    onSpeakAnswer={expected ? () => speakJapaneseLocal(expected, 0.9) : undefined}
+                  />
+                </div>
+                {!transformationMode && (
+                  <div className="mt-4 flex items-center justify-end border-t border-stone-100 pt-2.5 dark:border-stone-800/80">
+                    <button
+                      type="button"
+                      onClick={removeCurrentWordFromReviews}
+                      className="min-h-8 rounded-lg px-2.5 py-1 text-xs font-medium text-stone-500 transition hover:bg-rose-50 hover:text-rose-700 dark:text-stone-400 dark:hover:bg-rose-950/20 dark:hover:text-rose-300"
+                    >
+                      Remove this word
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-            <div className="mt-3 flex flex-col gap-1 sm:mt-4">
-              <AnswerInputPanel
-                phase={phase}
-                transformationMode={transformationMode}
-                transformationActionLabel={transformationActionLabel}
-                targetTypeInfo={targetTypeInfo}
-                answerTaskDetails={answerTaskDetails}
-                sourceTypeInfo={sourceTypeInfo}
-                transformationSupportText={transformationSupportText}
-                transformationContractText={transformationContractText}
-                taskLabel={taskLabel}
-                current={current}
-                practicePrefs={practicePrefs}
-                transformationRoute={transformationRoute}
-                minimalPairSetForCurrent={minimalPairSetForCurrent}
-                activeMinimalPairSet={activeMinimalPairSet}
-                reviewsDone={reviewsDone}
-                setPracticePrefs={setPracticePrefs}
-                setState={setState}
-                answerMode={answerMode}
-                selfCheckOpen={selfCheckOpen}
-                setSelfCheckOpen={setSelfCheckOpen}
-                skipCurrent={skipCurrent}
-                expectedView={expectedView}
-                practicedType={practicedType}
-                targetEnglish={targetEnglish}
-                gradeSelfCheck={gradeSelfCheck}
-                inputRef={inputRef}
-                answer={answer}
-                setAnswer={setAnswer}
-                setSpeechError={setSpeechError}
-                submit={submit}
-                speechListening={speechListening}
-                speechMatch={speechMatch}
-                speechRecognitionAvailable={speechRecognitionAvailable}
-                startSpeechAnswer={startSpeechAnswer}
-                speechError={speechError}
-                revealAnswer={revealAnswer}
-                reverseDrill={reverseDrill}
-                choices={choices}
-                hideEnglishMeaning={hideEnglishMeaning}
-                guidedKana={guidedKana}
-                visibleCoachCells={visibleCoachCells}
-                kanaMatchDisplay={kanaMatchDisplay}
-                coachStatus={coachStatus}
-                coachWrongIndex={coachWrongIndex}
-                coachPreview={coachPreview}
-                expected={expected}
-                showStepHint={showStepHint}
-                stepHintButtonLabel={stepHintButtonLabel}
-                hintDisclosure={hintDisclosure}
-                answerComposingRef={answerComposingRef}
-                updateAnswerFromInput={updateAnswerFromInput}
-                commitAnswerComposition={commitAnswerComposition}
-                answerInputClassName={answerInputClassName}
-                revealNextKana={revealNextKana}
-                coachRevealed={coachRevealed}
-                expectedKanaCount={expectedKanaCount}
-                liveKana={liveKana}
-                liveStatus={liveStatus}
-                answerFeedbackClassName={answerFeedbackClassName}
-                revealKanaHint={revealKanaHint}
-                liveKanaHelpEnabled={liveKanaHelpEnabled}
-                wasCorrect={wasCorrect}
-                wasCorrected={wasCorrected}
-                reviewRecord={reviewRecord}
-                contextStats={contextualPracticeStats}
-                geminiKey={geminiKey}
-                nextButtonRef={nextButtonRef}
-                wordSweep={wordSweep}
-                openGuideForReviewRule={openGuideForReviewRule}
-                openLabForReviewRoute={openLabForReviewRoute}
-                setTab={setTab}
-                openLearnForRuleRecord={openLearnForRuleRecord}
-                autoAdvanceCorrect={autoAdvanceCorrect}
-              />
             </div>
+            <PracticeAnswerTip
+              phase={phase}
+              answerMode={answerMode}
+              selfCheckOpen={selfCheckOpen}
+              listeningPrompt={listeningPrompt}
+              showPromptText={showPromptText}
+              speechRecognitionAvailable={speechRecognitionAvailable}
+            />
           </div>
-        </div>
-        <div className="text-center text-xs text-stone-600">
-          Tip: type romaji like <span className="font-mono text-stone-600">tabeta</span>, use kana{' '}
-          <span lang="ja" className="text-stone-600 dark:text-stone-400">
-            たべた
-          </span>
-          , or press Esc to skip without penalty.
         </div>
       </div>
     </div>

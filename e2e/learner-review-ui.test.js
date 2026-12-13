@@ -1,0 +1,194 @@
+import { test, expect } from '@playwright/test';
+import { DEFAULT_PREFS, STORAGE_KEY } from '../src/data/defaults.js';
+
+const storageModule = '../src/utils/storage.js';
+const selectionModule = '../src/utils/practiceSelection.js';
+const [{ defaultState }, { practiceSelectionForTypeIds }] = await Promise.all([
+  import(storageModule),
+  import(selectionModule),
+]);
+
+const MIRU = { dict: '見る', reading: 'みる', meaning: 'to see', group: 'ichidan' };
+const SURU = { dict: 'する', reading: 'する', meaning: 'to do', group: 'suru' };
+
+async function seedPractice(
+  page,
+  {
+    types = ['plain-past'],
+    word = MIRU,
+    selectionOrigin = 'new',
+    selectionReason = '',
+    prefs = {},
+  } = {},
+) {
+  const state = defaultState();
+  state.practiceSelection = practiceSelectionForTypeIds(types);
+  state.enabledTypes = types;
+  await page.goto('./');
+  await expect(page.getByRole('tab', { name: 'Practice', exact: true })).toBeVisible();
+  await page.evaluate(
+    ({ key, snapshot, card }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+      sessionStorage.clear();
+      sessionStorage.setItem('jp-study-current', JSON.stringify(card));
+    },
+    {
+      key: STORAGE_KEY,
+      snapshot: {
+        state,
+        customVerbs: [],
+        customAdjectives: [],
+        wordLists: [],
+        practicePrefs: {
+          ...DEFAULT_PREFS,
+          autoAdvanceCorrectUserSet: true,
+          autoAiExplainErrors: false,
+          ...prefs,
+        },
+      },
+      card: { ...word, word, type: types[0], selectionOrigin, selectionReason },
+    },
+  );
+  await page.reload();
+  await expect(page.getByLabel('Current card source')).toBeVisible();
+}
+
+async function expectAbove(upper, lower) {
+  const upperBox = await upper.boundingBox();
+  const lowerBox = await lower.boundingBox();
+  if (!upperBox || !lowerBox) throw new Error('Both elements must have a layout box');
+  expect(upperBox.y + upperBox.height).toBeLessThanOrEqual(lowerBox.y);
+}
+
+for (const viewport of [
+  { width: 320, height: 720 },
+  { width: 390, height: 844 },
+]) {
+  test(`sentence fallback stays below source metadata at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const source of [
+      { selectionOrigin: 'new', label: 'New' },
+      { selectionOrigin: 'review', label: 'Review' },
+      {
+        selectionReason: 'Strengthening connecting forms with a longer Practice source explanation',
+        label: 'Strengthening connecting forms with a longer Practice source explanation',
+      },
+    ]) {
+      await seedPractice(page, {
+        types: ['connecting-nagara'],
+        word: SURU,
+        prefs: { sentenceMode: true },
+        ...source,
+      });
+      const badge = page.getByLabel('Current card source');
+      const notice = page.getByText(
+        'No reviewed sentence for this word and form yet. Practice the word below.',
+      );
+      await expect(badge).toHaveText(source.label);
+      await expect(notice).toBeVisible();
+      await expectAbove(badge, notice);
+      await expectAbove(notice, page.getByText('する', { exact: true }).first());
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+    }
+  });
+}
+
+test('an omitted lesson form opens Guide and keeps the Practice categories checked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedPractice(page);
+  await page.getByRole('tab', { name: 'Learn', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Find a rule', exact: true }).fill('Humble');
+  await page
+    .locator('#lesson-panel-humble')
+    .getByRole('button', { name: 'Guide Humble', exact: true })
+    .click();
+  await expect(page.getByRole('tab', { name: 'Guide', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('button', { name: 'Exit focus', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.getByRole('tab', { name: 'Practice', exact: true }).click();
+  const list = page.getByRole('complementary', { name: 'Form strength' });
+  await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(list.getByRole('checkbox', { name: 'Verb basics' })).toBeChecked();
+});
+
+test('Practice keeps the target above reachable mobile answer controls', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await seedPractice(page);
+  const answer = page.getByRole('textbox', { name: 'Answer', exact: true });
+  const target = page
+    .getByRole('region', { name: 'Practice exercise' })
+    .getByText('Plain Past', { exact: true })
+    .first();
+  await expect(page.getByText('New to conjugation?', { exact: true })).toHaveCount(0);
+  await expectAbove(target, answer);
+  const answerDock = page.locator('[data-action-dock]').filter({ has: answer });
+  await answerDock.scrollIntoViewIfNeeded();
+  await expect(answerDock).toBeInViewport({ ratio: 1 });
+  await expect(answer).toBeInViewport({ ratio: 1 });
+  await expect(target).toBeInViewport({ ratio: 1 });
+  await expectAbove(target, answer);
+  await expect(page.getByRole('button', { name: 'Check (Enter)', exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  for (const name of ['Hint', 'Reveal', 'Skip']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole('tab', { name: 'Drills', exact: true }).click();
+  await page.getByRole('tab', { name: /^Transform/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
+  await expect(page.getByText('New to conjugation?', { exact: true })).toHaveCount(0);
+});
+
+test('answer-mode tips follow the visible controls while preserving the card and first-attempt counts', async ({
+  page,
+}) => {
+  // Exercise the unavailable-speech fallback without opening a real microphone.
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'SpeechRecognition');
+    Reflect.deleteProperty(window, 'webkitSpeechRecognition');
+  });
+  await seedPractice(page);
+  const tip = page.getByTestId('practice-answer-tip');
+  await expect(tip).toContainText('Type romaji like');
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  const styles = page.getByRole('group', { name: 'Answer style', exact: true });
+  await styles.getByRole('button', { name: 'Choose', exact: true }).click();
+  await expect(tip).toContainText('Choose the matching answer');
+  await expect(tip).not.toContainText('romaji');
+  await styles.getByRole('button', { name: 'Self-check', exact: true }).click();
+  await expect(tip).toContainText('Recall the answer, reveal it');
+  await page.getByRole('button', { name: 'Reveal answer', exact: true }).click();
+  await expect(tip).toContainText('Compare your answer');
+  await styles.getByRole('button', { name: 'Speak', exact: true }).click();
+  await expect(tip).toContainText(/Use Speak answer|Speech input is unavailable here/);
+  await styles.getByRole('button', { name: 'Type', exact: true }).click();
+  await expect(tip).toContainText('Type romaji like');
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem('jp-study-current') || 'null')),
+  ).toMatchObject({
+    dict: '見る',
+    type: 'plain-past',
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) =>
+          JSON.parse(localStorage.getItem(key) || 'null')?.state?.practiceStats?.lifetime
+            ?.attempted,
+        STORAGE_KEY,
+      ),
+    )
+    .toBe(0);
+  await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('mita');
+  const progress = page.getByRole('region', { name: 'Stats for Plain Past' });
+  await expect(progress).toContainText('1 right / 1 attempt');
+  await expect(progress).not.toContainText('1 attempts');
+  await expect(tip).toContainText('choose Next card');
+});

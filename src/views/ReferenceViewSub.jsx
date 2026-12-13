@@ -1,20 +1,26 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
+  IconChevronDown,
+  IconFlame,
   IconList,
+  IconSearch,
   IconStar,
   IconCheck,
   IconVolume,
   IconSpark,
   IconRefresh,
+  IconX,
 } from '../components/Icons.jsx';
 import ScriptDisplay from '../components/ScriptDisplay.jsx';
 import { ConjugationBreakdown } from '../components/ConjugationBreakdown.jsx';
 import { kanaToRomaji } from '../utils/romaji.js';
 import { playPronunciation } from '../utils/speech.js';
 import { isAdjective } from '../utils/conjugator.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
 import { GROUP_NAMES } from '../utils/conjugatorExplain.js';
 import { normalizeReferenceState } from '../utils/storage.js';
 import { formDisplay, promptDisplay } from '../utils/display.js';
+import { exerciseEnglishForForm } from '../utils/exerciseMeaning.js';
 import { buildFormationKeysHash } from '../utils/formationKeys.js';
 import { callGemini, aiSystemFromPrefs, AI_COACH_SYSTEM } from '../utils/gemini.js';
 import { DEFAULT_PREFS } from '../data/defaults.js';
@@ -84,6 +90,8 @@ function isDictionaryLookupQuery(query, word) {
   );
 }
 
+const LOOKUP_EXAMPLES = ['食べる', '書く', '食べた', '食べられる', '静か'];
+
 export default function ReferenceViewSub({
   state,
   setState,
@@ -96,9 +104,16 @@ export default function ReferenceViewSub({
   setPracticePrefs,
   setTab,
   practiceWord,
+  initialLookup = null,
+  onOpenTool,
 }) {
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState(null);
+  const [query, setQuery] = useState(() => initialLookup?.query || '');
+  const [selected, setSelected] = useState(() =>
+    initialLookup
+      ? [...verbs, ...adjectives].find((word) => wordKeyLocal(word) === initialLookup.wordKey) ||
+        null
+      : null,
+  );
   const [expandedRow, setExpandedRow] = useState(null);
   const [scratchIndex, setScratchIndex] = useState(0);
   const [copyTableOk, setCopyTableOk] = useState(false);
@@ -106,7 +121,11 @@ export default function ReferenceViewSub({
   const [lookupAiLoading, setLookupAiLoading] = useState(false);
   const [lookupAiErr, setLookupAiErr] = useState('');
   const [favoriteMsg, setFavoriteMsg] = useState('');
-  const [confirmedLookupSelection, setConfirmedLookupSelection] = useState(null);
+  const [confirmedLookupSelection, setConfirmedLookupSelection] = useState(() =>
+    initialLookup?.matchKey
+      ? { query: initialLookup.query.trim(), key: initialLookup.matchKey }
+      : null,
+  );
   const lookupAbortRef = useRef(null);
 
   const words = useMemo(() => [...verbs, ...adjectives], [verbs, adjectives]);
@@ -216,7 +235,6 @@ export default function ReferenceViewSub({
     ? promptDisplay(activeLookupMatch.word, null, practicePrefs)
     : null;
   const masteredRows = rows.filter((r) => r.progress.status === 'mastered').length;
-  const dueRows = rows.filter((r) => r.progress.status === 'due').length;
   const favoritesList = findFavoritesList(wordLists);
   const selectedFavorited = favoriteListHasWord(wordLists, detailWord);
   const favoriteCount = (favoritesList?.wordKeys || []).length;
@@ -263,6 +281,19 @@ export default function ReferenceViewSub({
     updateReference(() => normalizeReferenceState());
   }
 
+  function launchReferencePractice(word, type, options) {
+    practiceWord(word, type, {
+      ...options,
+      source: 'reference',
+      returnTo: 'reference',
+      lookupReturn: {
+        query,
+        wordKey: word ? wordKeyLocal(word) : '',
+        matchKey: lookupMatchKey(activeLookupMatch),
+      },
+    });
+  }
+
   function isSelectedWord(word) {
     return !!(selected && word && selected.dict === word.dict && selected.group === word.group);
   }
@@ -294,23 +325,25 @@ export default function ReferenceViewSub({
       ...practicePrefs,
       wordListIds: selectedIds.includes(list.id) ? selectedIds : [...selectedIds, list.id],
     });
-    setFavoriteMsg(`${list.name || FAVORITES_LIST_NAME} will be used in drills.`);
+    setFavoriteMsg(`${list.name || FAVORITES_LIST_NAME} enabled for Practice.`);
   }
 
   function drillSelectedWord() {
-    if (!selected || !setWordLists || !setPracticePrefs) return;
+    if (!selected) return;
+    if (practiceWord) {
+      setFavoriteMsg(`Drilling only ${selected.dict}.`);
+      launchReferencePractice(selected, null, {
+        launchMode: 'word',
+        referenceLabel: 'Word focus',
+      });
+      return;
+    }
+    if (!setWordLists || !setPracticePrefs) return;
     const result = focusWordInLists(wordLists, selected);
     setWordLists(result.wordLists);
     setPracticePrefs(focusPracticePrefsForWord(practicePrefs, selected));
     setFavoriteMsg(`Drilling only ${selected.dict}.`);
-    if (practiceWord) {
-      practiceWord(selected, null, {
-        source: 'reference',
-        launchMode: 'word',
-        returnTo: 'reference',
-        referenceLabel: 'Word focus',
-      });
-    } else if (setTab) {
+    if (setTab) {
       setTab('practice');
     }
   }
@@ -318,17 +351,18 @@ export default function ReferenceViewSub({
   function drillSelectedWordSweep() {
     if (!detailWord || !practiceWord) return;
     setFavoriteMsg(`Practicing enabled form types for ${detailWord.dict}.`);
-    practiceWord(detailWord, null, {
-      source: 'reference',
+    launchReferencePractice(detailWord, null, {
       launchMode: 'word-sweep',
-      returnTo: 'reference',
       referenceLabel: 'Enabled forms',
     });
   }
 
   function applyReferencePracticeTarget(target, sourceWord = selected) {
     if (!target || !setPracticePrefs) return;
-    const typeIds = target.typeIds?.length ? target.typeIds : [target.typeId].filter(Boolean);
+    const typeIds = regularPracticeTypeIds(
+      target.typeIds?.length ? target.typeIds : [target.typeId],
+    );
+    if (!typeIds.length) return;
     setPracticePrefs(referencePracticePrefsForTarget(practicePrefs, target));
     setState((prev) => {
       const remembered = sourceWord
@@ -346,14 +380,16 @@ export default function ReferenceViewSub({
 
   function practiceReferenceForm(word, type) {
     if (!word || !type) return;
+    if (!practiceCategoryForType(type.id) && practiceWord) {
+      launchReferencePractice(word, type.id, { launchMode: 'drill' });
+      return;
+    }
     const target = referenceRuleTarget(word, type);
     applyReferencePracticeTarget(target, word);
     setFavoriteMsg(`Drilling ${target?.label || type.label}.`);
     if (practiceWord) {
-      practiceWord(word, type.id, {
-        source: 'reference',
+      launchReferencePractice(word, type.id, {
         launchMode: 'drill',
-        returnTo: 'reference',
         referenceLabel: target?.label || type.label,
       });
     } else if (setTab) {
@@ -368,14 +404,16 @@ export default function ReferenceViewSub({
 
   function compareReferenceRow(row) {
     if (!selected || !row) return;
+    if (!practiceCategoryForType(row.type.id)) {
+      practiceReferenceForm(selected, row.type);
+      return;
+    }
     const target = compareReferenceRuleTarget(selected, row.type);
     applyReferencePracticeTarget(target);
     setFavoriteMsg(`Comparing ${target?.typeIds?.length || 1} nearby forms.`);
     if (practiceWord) {
-      practiceWord(selected, row.type.id, {
-        source: 'reference',
+      launchReferencePractice(selected, row.type.id, {
         launchMode: 'compare',
-        returnTo: 'reference',
         referenceLabel: target?.label || row.type.label,
       });
     } else if (setTab) {
@@ -399,18 +437,21 @@ export default function ReferenceViewSub({
   function drillWeakReferenceRules() {
     const target = weakReferencePracticeTarget(reference);
     if (!target) return;
+    const typeIds = regularPracticeTypeIds(target.typeIds);
+    if (!typeIds.length && practiceWord) {
+      launchReferencePractice(null, target.typeIds[0], { launchMode: 'weak' });
+      return;
+    }
     applyReferencePracticeTarget(target);
     setFavoriteMsg(`Drilling ${target.label}.`);
     const seedType = selected
-      ? target.typeIds.find((id) =>
+      ? typeIds.find((id) =>
           isAdjective(selected) ? id.startsWith('adj-') : !id.startsWith('adj-'),
         )
       : null;
     if (practiceWord && selected && target.groups.includes(selected.group) && seedType) {
-      practiceWord(selected, seedType, {
-        source: 'reference',
+      launchReferencePractice(selected, seedType, {
         launchMode: 'weak',
-        returnTo: 'reference',
         referenceLabel: target.label,
       });
     } else if (setTab) {
@@ -421,6 +462,7 @@ export default function ReferenceViewSub({
   function renderReferenceRowActions(row, mobile = false) {
     const target = selected ? referenceRuleTarget(selected, row.type) : null;
     const added = referenceHasWeakRule(reference, target);
+    const isRegularForm = !!practiceCategoryForType(row.type.id);
     const buttonBase = mobile
       ? 'flex-1 min-w-[7rem] px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition'
       : 'h-8 w-8 rounded-lg border inline-flex items-center justify-center transition';
@@ -435,25 +477,27 @@ export default function ReferenceViewSub({
             drillReferenceRow(row);
           }}
           className={`${buttonBase} bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 text-white dark:text-stone-900 border-stone-800 dark:border-stone-200`}
-          title={`Drill ${row.type.label}`}
-          aria-label={`Drill ${row.type.label}`}
+          title={`${isRegularForm ? 'Drill' : 'Guide'} ${row.type.label}`}
+          aria-label={`${isRegularForm ? 'Drill' : 'Guide'} ${row.type.label}`}
         >
           <IconRefresh className="w-3.5 h-3.5" />
-          <span className={mobile ? '' : 'sr-only'}>Drill</span>
+          <span className={mobile ? '' : 'sr-only'}>{isRegularForm ? 'Drill' : 'Guide'}</span>
         </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            compareReferenceRow(row);
-          }}
-          className={`${buttonBase} ${quiet}`}
-          title={`Compare ${row.type.label}`}
-          aria-label={`Compare ${row.type.label}`}
-        >
-          <IconList className="w-3.5 h-3.5" />
-          <span className={mobile ? '' : 'sr-only'}>Compare</span>
-        </button>
+        {isRegularForm && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              compareReferenceRow(row);
+            }}
+            className={`${buttonBase} ${quiet}`}
+            title={`Compare ${row.type.label}`}
+            aria-label={`Compare ${row.type.label}`}
+          >
+            <IconList className="w-3.5 h-3.5" />
+            <span className={mobile ? '' : 'sr-only'}>Compare</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -462,13 +506,13 @@ export default function ReferenceViewSub({
           }}
           className={`${buttonBase} ${
             added
-              ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950/20 dark:border-amber-900 dark:text-amber-300'
+              ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300'
               : quiet
           }`}
           title={`Add ${row.type.label} to weak forms`}
           aria-label={`Add ${row.type.label} to weak forms`}
         >
-          <IconStar className="w-3.5 h-3.5" />
+          <IconFlame className="w-3.5 h-3.5" />
           <span className={mobile ? '' : 'sr-only'}>{added ? 'Added' : 'Weak'}</span>
         </button>
       </div>
@@ -560,6 +604,13 @@ export default function ReferenceViewSub({
 
   function renderLookupChoice(match) {
     const active = lookupMatchKey(match) === lookupMatchKey(activeLookupMatch);
+    const hasAnotherForm =
+      ambiguousExactLookup &&
+      lookupMatches.some(
+        (other) =>
+          wordKeyLocal(other.word) === wordKeyLocal(match.word) && other.type.id !== match.type.id,
+      );
+    const formMeaning = hasAnotherForm ? exerciseEnglishForForm(match.word, match.type.id) : '';
     const answerView =
       match.matchKind === 'variant'
         ? {
@@ -573,10 +624,12 @@ export default function ReferenceViewSub({
     return (
       <button
         key={`${wordKeyLocal(match.word)}-${match.type.id}-${match.matchKind}`}
+        type="button"
         onClick={() => confirmLookupMatch(match)}
+        aria-pressed={active}
         className={`w-full rounded-lg border px-3 py-2 text-left transition ${
           active
-            ? 'border-indigo-200 bg-indigo-50 dark:bg-indigo-950/20'
+            ? 'border-indigo-200 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950/30'
             : 'border-stone-100 hover:border-stone-200 hover:bg-stone-50 dark:border-stone-800 dark:hover:border-stone-700 dark:hover:bg-stone-800/40'
         }`}
       >
@@ -585,29 +638,40 @@ export default function ReferenceViewSub({
             <ScriptDisplay
               view={answerView}
               className="text-sm font-medium text-stone-900 dark:text-stone-50"
-              subClassName="text-[11px] text-stone-600"
+              subClassName="text-[11px] text-stone-600 dark:text-stone-400"
             />
-            <div className="mt-0.5 text-[11px] text-stone-600">{match.type.label}</div>
+            <div className="mt-0.5 text-[11px] text-stone-600 dark:text-stone-400">
+              {match.type.label}
+            </div>
           </div>
           <span
             className={`shrink-0 rounded-full px-1.5 py-0.5 text-xs font-semibold ${
               match.matchKind === 'exact'
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-amber-100 text-amber-700'
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
             }`}
           >
             {match.matchKind}
           </span>
         </div>
-        <div className="mt-1 truncate text-xs text-stone-600">
+        {formMeaning && (
+          <div className="mt-1 text-xs font-medium text-stone-800 dark:text-stone-200">
+            {formMeaning}
+          </div>
+        )}
+        <div className="mt-1 truncate text-xs text-stone-600 dark:text-stone-400">
           <span className="font-semibold text-stone-800 dark:text-stone-200" lang={wordView.lang}>
             {wordView.main}
           </span>
-          {wordView.sub && <span className="text-stone-600"> ({wordView.sub})</span>} ·{' '}
-          {match.word.meaning}
+          {wordView.sub && (
+            <span className="text-stone-600 dark:text-stone-400"> ({wordView.sub})</span>
+          )}{' '}
+          · {match.word.meaning}
         </div>
         {match.variantNote && (
-          <div className="mt-1 text-[11px] leading-tight text-stone-600">{match.variantNote}</div>
+          <div className="mt-1 text-[11px] leading-tight text-stone-600 dark:text-stone-400">
+            {match.variantNote}
+          </div>
         )}
       </button>
     );
@@ -622,7 +686,7 @@ export default function ReferenceViewSub({
       <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden flex flex-col">
         <div className="p-3 border-b border-stone-100 dark:border-stone-800">
           <div className="relative">
-            <IconList className="w-4 h-4 absolute left-3 top-2.5 text-stone-600" />
+            <IconSearch className="w-4 h-4 absolute left-3 top-2.5 text-stone-500 dark:text-stone-400 pointer-events-none" />
             <input
               value={query}
               onChange={(e) => changeQuery(e.target.value)}
@@ -631,20 +695,32 @@ export default function ReferenceViewSub({
               }}
               placeholder="Search word or form"
               aria-label="Search for a word or conjugation form"
-              className="w-full pl-9 pr-3 py-2 text-sm border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 rounded-lg focus:border-indigo-500 focus:outline-none transition"
+              className="w-full pl-9 pr-9 py-2 text-sm border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none transition"
               autoCorrect="off"
               spellCheck="false"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => changeQuery('')}
+                aria-label="Clear lookup search"
+                title="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 hover:text-stone-800 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100 transition"
+              >
+                <IconX className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           {!query.trim() && (reference.recentSearches.length || historyWords.length) ? (
             <div className="mt-3 border-t border-stone-100 dark:border-stone-800 pt-3 space-y-3">
               {reference.recentSearches.length > 0 && (
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider text-stone-600">
+                  <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider text-stone-600 dark:text-stone-400">
                     <span>Recent searches</span>
                     <button
+                      type="button"
                       onClick={clearReferenceMemory}
-                      className="normal-case tracking-normal text-stone-600 hover:text-stone-700"
+                      className="normal-case tracking-normal text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200"
                     >
                       Clear
                     </button>
@@ -653,8 +729,9 @@ export default function ReferenceViewSub({
                     {reference.recentSearches.map((s) => (
                       <button
                         key={s}
+                        type="button"
                         onClick={() => changeQuery(s)}
-                        className="px-2 py-1 rounded-lg border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs text-stone-600 dark:text-stone-300 truncate max-w-full"
+                        className="px-2 py-1 rounded-lg border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs text-stone-700 dark:text-stone-300 truncate max-w-full"
                       >
                         {s}
                       </button>
@@ -664,7 +741,7 @@ export default function ReferenceViewSub({
               )}
               {historyWords.length > 0 && (
                 <div>
-                  <div className="text-xs uppercase tracking-wider text-stone-600 mb-2">
+                  <div className="text-xs uppercase tracking-wider text-stone-600 dark:text-stone-400 mb-2">
                     Lookup history
                   </div>
                   <div className="space-y-1.5">
@@ -673,10 +750,11 @@ export default function ReferenceViewSub({
                       return (
                         <button
                           key={w.dict + ':' + w.reading}
+                          type="button"
                           onClick={() => chooseReferenceWord(w, '')}
                           className={`w-full text-left px-2 py-2 rounded-lg border transition ${
                             isSelectedWord(w)
-                              ? 'border-indigo-200 bg-indigo-50 dark:bg-indigo-950/20'
+                              ? 'border-indigo-200 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950/30'
                               : 'border-stone-100 dark:border-stone-800 hover:border-stone-200 dark:hover:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800/40'
                           }`}
                         >
@@ -685,11 +763,13 @@ export default function ReferenceViewSub({
                               <ScriptDisplay
                                 view={wv}
                                 className="text-sm font-medium truncate text-stone-900 dark:text-stone-100"
-                                subClassName="text-[11px] text-stone-600 truncate"
+                                subClassName="text-[11px] text-stone-600 dark:text-stone-400 truncate"
                               />
-                              <div className="text-xs text-stone-600 truncate">{w.meaning}</div>
+                              <div className="text-xs text-stone-600 dark:text-stone-400 truncate">
+                                {w.meaning}
+                              </div>
                             </div>
-                            <span className="text-xs px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 flex-shrink-0">
+                            <span className="text-xs tabular-nums px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 flex-shrink-0">
                               x{w.count || 1}
                             </span>
                           </div>
@@ -704,9 +784,9 @@ export default function ReferenceViewSub({
 
           {query.trim() && (
             <div className="mt-3 border-t border-stone-100 dark:border-stone-800 pt-3">
-              <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider text-stone-600">
+              <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider text-stone-600 dark:text-stone-400">
                 <span>{ambiguousExactLookup ? 'Ambiguous exact match' : 'Reverse lookup'}</span>
-                <span>
+                <span className="tabular-nums">
                   {lookupMatches.length
                     ? `${lookupMatches.length} hit${lookupMatches.length === 1 ? '' : 's'}`
                     : 'no exact hit'}
@@ -726,66 +806,14 @@ export default function ReferenceViewSub({
                       : 'flex flex-col'
                   }`}
                 >
-                  {primaryLookupMatches.map((m) => {
-                    const active = lookupMatchKey(m) === lookupMatchKey(activeLookupMatch);
-                    const av =
-                      m.matchKind === 'variant'
-                        ? {
-                            main: m.surface || m.answer,
-                            sub: m.surface && m.surface !== m.answer ? m.answer : '',
-                            lang: 'ja',
-                          }
-                        : formDisplay(m.answer, practicePrefs, m.word, m.type.id);
-                    const bv = promptDisplay(m.word, null, practicePrefs);
-                    return (
-                      <button
-                        key={`${wordKeyLocal(m.word)}-${m.type.id}-${m.matchKind}`}
-                        onClick={() => confirmLookupMatch(m)}
-                        className={`w-full text-left px-2 py-2 rounded-lg border transition ${
-                          active
-                            ? 'border-indigo-200 bg-indigo-50 dark:bg-indigo-950/20'
-                            : 'border-stone-100 dark:border-stone-800 hover:border-stone-200 dark:hover:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800/40'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <ScriptDisplay
-                              view={av}
-                              className="text-sm font-medium text-stone-900 dark:text-stone-50"
-                              subClassName="text-[11px] text-stone-600"
-                            />
-                            <div className="text-[11px] text-stone-600 mt-0.5">{m.type.label}</div>
-                          </div>
-                          <span
-                            className={`text-xs px-1.5 py-0.5 rounded-full font-semibold ${m.matchKind === 'exact' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}
-                          >
-                            {m.matchKind}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-xs text-stone-600 truncate">
-                          <span
-                            className="font-semibold text-stone-800 dark:text-stone-200"
-                            lang={bv.lang}
-                          >
-                            {bv.main}
-                          </span>
-                          {bv.sub && <span className="text-stone-600"> ({bv.sub})</span>} ·{' '}
-                          {m.word.meaning}
-                        </div>
-                        {m.variantNote && (
-                          <div className="mt-1 text-[11px] text-stone-600 leading-tight">
-                            {m.variantNote}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                  {primaryLookupMatches.map(renderLookupChoice)}
                   {additionalExactLookupMatches.length > 0 && (
-                    <details className="mt-0 overflow-hidden rounded-lg border border-stone-200 dark:border-stone-800 sm:col-span-2 lg:col-span-3">
+                    <details className="group mt-0 overflow-hidden rounded-lg border border-stone-200 dark:border-stone-800 sm:col-span-2 lg:col-span-3">
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700 dark:bg-stone-950/60 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
                         <span>More exact interpretations</span>
-                        <span className="font-normal text-stone-600">
+                        <span className="inline-flex items-center gap-1.5 font-normal tabular-nums text-stone-600 dark:text-stone-400">
                           {additionalExactLookupMatches.length}
+                          <IconChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                         </span>
                       </summary>
                       <div className="space-y-1.5 border-t border-stone-200 p-2 dark:border-stone-800">
@@ -795,11 +823,21 @@ export default function ReferenceViewSub({
                   )}
                 </div>
               ) : (
-                <div className="mt-2 text-xs text-stone-600">
-                  No local form match yet. Try a dictionary form or romaji.
+                <div className="mt-2 space-y-2 text-xs text-stone-600 dark:text-stone-400">
+                  <p>No local form match yet. Try a dictionary form or romaji.</p>
+                  {onOpenTool && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenTool('check', { query: query.trim() })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/50 transition"
+                    >
+                      Try Check for typo diagnosis →
+                    </button>
+                  )}
                 </div>
               )}
               <button
+                type="button"
                 onClick={explainLookup}
                 disabled={!geminiKey || !lookupMatches.length}
                 className="mt-2 w-full px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-sm inline-flex items-center justify-center gap-1.5 transition"
@@ -808,20 +846,22 @@ export default function ReferenceViewSub({
                 {lookupAiLoading ? 'Cancel' : 'AI disambiguate'}
               </button>
               {!geminiKey && (
-                <div className="mt-1 text-[11px] text-stone-600 text-center">
+                <div className="mt-1 text-[11px] text-stone-600 dark:text-stone-400 text-center">
                   Gemini is not configured for contextual ranking.
                 </div>
               )}
-              {lookupAiErr && <div className="mt-2 text-xs text-rose-600">{lookupAiErr}</div>}
+              {lookupAiErr && (
+                <div className="mt-2 text-xs text-rose-600 dark:text-rose-400">{lookupAiErr}</div>
+              )}
               {lookupAiText && (
                 <div className="mt-2 text-xs leading-relaxed whitespace-pre-wrap text-stone-700 dark:text-stone-300 max-h-72 overflow-y-auto">
                   {lookupAiText}
                 </div>
               )}
               {showScratch && (
-                <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 dark:bg-indigo-950/20 p-3">
+                <div className="mt-3 rounded-xl border border-indigo-100 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/20 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs uppercase tracking-wider text-indigo-700 font-medium">
+                    <div className="text-xs uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-medium">
                       Scratch conjugator
                     </div>
                     <span className="text-xs rounded-full bg-white dark:bg-stone-800 px-2 py-0.5 text-indigo-700 dark:text-indigo-300">
@@ -842,17 +882,18 @@ export default function ReferenceViewSub({
                       </span>
                       <span lang="ja" className="font-semibold text-stone-800 dark:text-stone-100">
                         {scratchMasuDiagnostic.dict}
-                        {' -> '}
+                        {' → '}
                         {scratchMasuDiagnostic.politeSurface}
                       </span>
                       <span className="ml-1">{scratchMasuDiagnostic.contrast}</span>
                     </div>
                   )}
                   {scratchCandidates.length > 1 && (
-                    <div className="mt-2 flex gap-1.5">
+                    <div className="mt-2 flex flex-wrap gap-1.5">
                       {scratchCandidates.map((c, i) => (
                         <button
                           key={c.group}
+                          type="button"
                           onClick={() => setScratchIndex(i)}
                           className={`px-2 py-1 rounded-lg border text-[11px] transition ${
                             scratchCandidate.group === c.group
@@ -871,16 +912,35 @@ export default function ReferenceViewSub({
           )}
         </div>
         {!queryActive && (
-          <div className="border-t border-stone-100 p-4 text-sm leading-relaxed text-stone-600 dark:border-stone-800 dark:text-stone-400">
-            Search a dictionary word or any conjugated form. Recent lookups stay above for quick
-            access.
+          <div className="border-t border-stone-100 p-4 text-sm leading-relaxed text-stone-600 dark:border-stone-800 dark:text-stone-400 space-y-3">
+            <p>
+              Search a dictionary word or any conjugated form. Recent lookups stay above for quick
+              access.
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-stone-600 dark:text-stone-400">Try:</span>
+              {LOOKUP_EXAMPLES.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  lang="ja"
+                  onClick={() => changeQuery(example)}
+                  className="rounded-full border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 hover:border-indigo-300 hover:bg-indigo-50 dark:border-stone-700 dark:text-stone-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30 transition"
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {queryActive && otherWordMatches.length > 0 && (
-          <details className="border-t border-stone-100 dark:border-stone-800">
+          <details className="group border-t border-stone-100 dark:border-stone-800">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-stone-700 hover:bg-stone-50 dark:text-stone-200 dark:hover:bg-stone-800/40 [&::-webkit-details-marker]:hidden">
               <span>Other words matching this search</span>
-              <span className="text-xs font-normal text-stone-600">{otherWordMatches.length}</span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-normal tabular-nums text-stone-600 dark:text-stone-400">
+                {otherWordMatches.length}
+                <IconChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+              </span>
             </summary>
             <div className="max-h-[560px] divide-y divide-stone-50 overflow-y-auto border-t border-stone-100 dark:divide-stone-800 dark:border-stone-800">
               {otherWordMatches.slice(0, 30).map((word) => {
@@ -888,10 +948,11 @@ export default function ReferenceViewSub({
                 return (
                   <button
                     key={`${word.group}:${word.dict}`}
+                    type="button"
                     onClick={() => chooseReferenceWord(word, '')}
                     className={`w-full px-4 py-3 text-left transition ${
                       isSelectedWord(word)
-                        ? 'bg-indigo-50 dark:bg-indigo-950/20'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/30'
                         : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
                     }`}
                   >
@@ -900,22 +961,24 @@ export default function ReferenceViewSub({
                         <ScriptDisplay
                           view={wordView}
                           className=""
-                          subClassName="text-xs text-stone-600"
+                          subClassName="text-xs text-stone-600 dark:text-stone-400"
                         />
                       </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-600">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-600 dark:text-stone-400">
                         {favoriteListHasWord(wordLists, word) && (
                           <IconStar className="h-3 w-3 text-amber-500" />
                         )}
                         {isAdjective(word) ? 'adj' : 'verb'}
                       </span>
                     </div>
-                    <div className="truncate text-xs text-stone-600">{word.meaning}</div>
+                    <div className="truncate text-xs text-stone-600 dark:text-stone-400">
+                      {word.meaning}
+                    </div>
                   </button>
                 );
               })}
               {otherWordMatches.length > 30 && (
-                <div className="px-4 py-2 text-xs text-stone-600">
+                <div className="px-4 py-2 text-xs text-stone-600 dark:text-stone-400">
                   Showing the first 30 matches. Refine the search to narrow the list.
                 </div>
               )}
@@ -938,7 +1001,7 @@ export default function ReferenceViewSub({
                   >
                     {scratchCandidate.dict}
                   </div>
-                  <div className="text-sm text-stone-600 mt-1">
+                  <div className="text-sm text-stone-600 dark:text-stone-400 mt-1">
                     {groupDisplayLabel(scratchCandidate.group)} · {scratchCandidate.sourceNote}
                   </div>
                 </div>
@@ -948,9 +1011,18 @@ export default function ReferenceViewSub({
               <table className="w-full text-sm">
                 <thead className="bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 text-xs uppercase tracking-wider">
                   <tr>
-                    <th className="px-4 py-2 text-left font-medium">Form</th>
-                    <th className="px-4 py-2 text-left font-medium">Answer</th>
-                    <th className="px-4 py-2 text-left font-medium hidden md:table-cell">Rule</th>
+                    <th scope="col" className="px-4 py-2 text-left font-medium">
+                      Form
+                    </th>
+                    <th scope="col" className="px-4 py-2 text-left font-medium">
+                      Answer
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-2 text-left font-medium hidden md:table-cell"
+                    >
+                      Rule
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -966,7 +1038,9 @@ export default function ReferenceViewSub({
                           <div className="font-semibold text-stone-800 dark:text-stone-200">
                             {r.type.label}
                           </div>
-                          <div className="text-xs text-stone-600">{r.type.hint}</div>
+                          <div className="text-xs text-stone-600 dark:text-stone-400">
+                            {r.type.hint}
+                          </div>
                         </td>
                         <td className="px-4 py-2 text-left">
                           <ScriptDisplay
@@ -975,10 +1049,10 @@ export default function ReferenceViewSub({
                             type={r.type.id}
                             colorHighlight={practicePrefs.colorCodeConjugations !== false}
                             className="text-lg text-stone-900 dark:text-stone-100"
-                            subClassName="text-xs text-stone-600"
+                            subClassName="text-xs text-stone-600 dark:text-stone-400"
                           />
                         </td>
-                        <td className="px-4 py-2 text-xs text-stone-600 hidden md:table-cell text-left">
+                        <td className="px-4 py-2 text-xs text-stone-600 dark:text-stone-400 hidden md:table-cell text-left">
                           {r.explanation.rule}
                         </td>
                       </tr>
@@ -1005,13 +1079,13 @@ export default function ReferenceViewSub({
                       type={activeLookupMatch.type.id}
                       colorHighlight={practicePrefs.colorCodeConjugations !== false}
                       className="text-3xl font-semibold text-stone-950 dark:text-stone-50"
-                      subClassName="text-sm text-stone-600 mt-1"
+                      subClassName="text-sm text-stone-600 dark:text-stone-400 mt-1"
                     />
                     <span
                       className={`rounded-full px-2 py-1 text-xs font-semibold ${
                         activeLookupMatch.matchKind === 'exact'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/35 dark:text-emerald-300'
-                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950/35 dark:text-amber-300'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
                       }`}
                     >
                       {activeLookupMatch.matchKind}
@@ -1024,7 +1098,7 @@ export default function ReferenceViewSub({
                     <ScriptDisplay
                       view={activeLookupWordView}
                       className="text-xl font-semibold text-stone-900 dark:text-stone-100"
-                      subClassName="text-xs text-stone-600"
+                      subClassName="text-xs text-stone-600 dark:text-stone-400"
                     />
                     <span className="text-sm text-stone-600 dark:text-stone-400">
                       {activeLookupMatch.word.meaning}
@@ -1051,12 +1125,14 @@ export default function ReferenceViewSub({
                     className="px-3 py-2 bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 disabled:opacity-40 text-white dark:text-stone-900 rounded-lg text-sm inline-flex items-center gap-1.5 transition"
                   >
                     <IconRefresh className="w-4 h-4" />
-                    Practice this form
+                    {practiceCategoryForType(activeLookupMatch.type.id)
+                      ? 'Practice this form'
+                      : 'Guide this form'}
                   </button>
                   <button
                     type="button"
                     onClick={() => speakJapaneseLocal(activeLookupMatch.answer)}
-                    className="p-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600"
+                    className="inline-flex min-h-10 min-w-10 items-center justify-center border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600 dark:text-stone-300"
                     title="Speak matched form"
                     aria-label="Speak matched form"
                   >
@@ -1065,20 +1141,28 @@ export default function ReferenceViewSub({
                 </div>
               </div>
 
-              <details className="mt-4 overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
+              <details className="group mt-4 overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 bg-stone-50 px-3 py-2 text-sm font-medium text-stone-700 dark:bg-stone-950/60 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
                   <span>Show full word reference</span>
-                  <span className="text-xs font-normal text-stone-600">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-normal tabular-nums text-stone-600 dark:text-stone-400">
                     {activeLookupRows.length} forms
+                    <IconChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
                   </span>
                 </summary>
                 <div className="max-h-96 overflow-y-auto border-t border-stone-200 dark:border-stone-800">
                   <table className="w-full text-sm">
                     <thead className="bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 text-xs uppercase tracking-wider">
                       <tr>
-                        <th className="px-4 py-2 text-left font-medium">Form</th>
-                        <th className="px-4 py-2 text-left font-medium">Answer</th>
-                        <th className="px-4 py-2 text-left font-medium hidden md:table-cell">
+                        <th scope="col" className="px-4 py-2 text-left font-medium">
+                          Form
+                        </th>
+                        <th scope="col" className="px-4 py-2 text-left font-medium">
+                          Answer
+                        </th>
+                        <th
+                          scope="col"
+                          className="px-4 py-2 text-left font-medium hidden md:table-cell"
+                        >
                           Rule
                         </th>
                       </tr>
@@ -1105,7 +1189,9 @@ export default function ReferenceViewSub({
                               <div className="font-semibold text-stone-800 dark:text-stone-200">
                                 {r.type.label}
                               </div>
-                              <div className="text-xs text-stone-600">{r.type.hint}</div>
+                              <div className="text-xs text-stone-600 dark:text-stone-400">
+                                {r.type.hint}
+                              </div>
                             </td>
                             <td className="px-4 py-2 text-left">
                               <ScriptDisplay
@@ -1114,10 +1200,10 @@ export default function ReferenceViewSub({
                                 type={r.type.id}
                                 colorHighlight={practicePrefs.colorCodeConjugations !== false}
                                 className="text-lg text-stone-900 dark:text-stone-100"
-                                subClassName="text-xs text-stone-600"
+                                subClassName="text-xs text-stone-600 dark:text-stone-400"
                               />
                             </td>
-                            <td className="px-4 py-2 text-xs text-stone-600 hidden md:table-cell text-left">
+                            <td className="px-4 py-2 text-xs text-stone-600 dark:text-stone-400 hidden md:table-cell text-left">
                               {r.explanation.rule}
                             </td>
                           </tr>
@@ -1138,14 +1224,16 @@ export default function ReferenceViewSub({
                 <ScriptDisplay
                   view={selectedView}
                   className="text-4xl font-semibold text-stone-950 dark:text-stone-50"
-                  subClassName="text-stone-600 mt-1"
+                  subClassName="text-stone-600 dark:text-stone-400 mt-1"
                 />
-                <div className="text-sm text-stone-600 italic mt-2">{detailWord.meaning}</div>
+                <div className="text-sm text-stone-600 dark:text-stone-400 italic mt-2">
+                  {detailWord.meaning}
+                </div>
                 <div className="text-xs text-stone-600 dark:text-stone-400 mt-1">
                   {groupDisplayLabel(detailWord.group)}
                 </div>
                 {groupAliasText(detailWord.group) && (
-                  <div className="text-[11px] text-stone-600 mt-0.5">
+                  <div className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5">
                     {groupAliasText(detailWord.group)}
                   </div>
                 )}
@@ -1157,7 +1245,7 @@ export default function ReferenceViewSub({
                     <div className="mt-0.5">
                       <span lang="ja" className="font-semibold text-stone-900 dark:text-stone-100">
                         {selectedMasuDiagnostic.dict}
-                        {' -> '}
+                        {' → '}
                         {selectedMasuDiagnostic.politeSurface}
                       </span>
                       <span className="ml-2">{selectedMasuDiagnostic.clue}</span>
@@ -1170,14 +1258,16 @@ export default function ReferenceViewSub({
               </div>
               <div className="flex flex-wrap gap-2 sm:justify-end">
                 <button
+                  type="button"
                   onClick={drillSelectedWord}
-                  disabled={!detailWord || !setWordLists || !setPracticePrefs}
+                  disabled={!detailWord || (!practiceWord && (!setWordLists || !setPracticePrefs))}
                   className="px-3 py-2 bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 disabled:opacity-40 text-white dark:text-stone-900 rounded-lg text-sm inline-flex items-center gap-1.5 transition"
                 >
                   <IconRefresh className="w-4 h-4" />
                   Practice this
                 </button>
                 <button
+                  type="button"
                   onClick={drillSelectedWordSweep}
                   disabled={!detailWord || !practiceWord}
                   className="px-3 py-2 border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 disabled:opacity-40 dark:border-indigo-900/60 dark:bg-indigo-950/25 dark:text-indigo-300 dark:hover:bg-indigo-950/40 rounded-lg text-sm inline-flex items-center gap-1.5 transition"
@@ -1186,10 +1276,12 @@ export default function ReferenceViewSub({
                   Practice enabled form types
                 </button>
                 <button
+                  type="button"
                   onClick={toggleFavorite}
+                  aria-pressed={selectedFavorited}
                   className={`px-3 py-2 border rounded-lg text-sm inline-flex items-center gap-1.5 transition ${
                     selectedFavorited
-                      ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950/20 dark:border-amber-900'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300'
                       : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300'
                   }`}
                 >
@@ -1197,6 +1289,7 @@ export default function ReferenceViewSub({
                   {selectedFavorited ? 'Favorited' : 'Favorite'}
                 </button>
                 <button
+                  type="button"
                   onClick={useFavoritesForDrill}
                   disabled={!favoriteCount && !detailWord}
                   className="px-3 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 disabled:opacity-40 rounded-lg text-stone-600 dark:text-stone-300 text-sm inline-flex items-center gap-1.5 transition"
@@ -1205,14 +1298,16 @@ export default function ReferenceViewSub({
                   Practice favorites
                 </button>
                 <button
+                  type="button"
                   onClick={drillWeakReferenceRules}
                   disabled={!weakRuleCount || !setPracticePrefs}
                   className="px-3 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 disabled:opacity-40 rounded-lg text-stone-600 dark:text-stone-300 text-sm inline-flex items-center gap-1.5 transition"
                 >
-                  <IconStar className="w-4 h-4" />
+                  <IconFlame className="w-4 h-4" />
                   Practice weak forms
                 </button>
                 <button
+                  type="button"
                   onClick={copyTable}
                   className="px-3 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600 dark:text-stone-300 text-sm inline-flex items-center gap-1.5 transition"
                 >
@@ -1220,58 +1315,91 @@ export default function ReferenceViewSub({
                   {copyTableOk ? 'Copied' : 'Copy table'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => speakJapaneseLocal(detailWord.reading)}
-                  className="p-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600"
-                  title="Speak"
+                  className="inline-flex min-h-10 min-w-10 items-center justify-center border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600 dark:text-stone-300"
+                  title={`Speak ${detailWord.dict}`}
+                  aria-label={`Speak ${detailWord.dict}`}
                 >
                   <IconVolume className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-stone-600">
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-stone-600 dark:text-stone-400">
               <span
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 ${selectedFavorited ? 'bg-amber-50 text-amber-700' : 'bg-stone-50 text-stone-600'}`}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 tabular-nums ${
+                  selectedFavorited
+                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/35 dark:text-amber-300'
+                    : 'bg-stone-50 text-stone-700 dark:bg-stone-800 dark:text-stone-300'
+                }`}
               >
                 <IconStar className="w-3.5 h-3.5" />
                 {favoriteCount} favorite{favoriteCount === 1 ? '' : 's'}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 bg-emerald-50 text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 tabular-nums bg-emerald-50 text-emerald-800 dark:bg-emerald-950/35 dark:text-emerald-300">
                 <IconCheck className="w-3.5 h-3.5" />
-                {masteredRows}/{rows.length} forms mastered
+                {masteredRows}/{rows.length} strong forms
               </span>
               {!!weakRuleCount && (
-                <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 bg-amber-50 text-amber-700">
-                  <IconStar className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 tabular-nums bg-amber-50 text-amber-800 dark:bg-amber-950/35 dark:text-amber-300">
+                  <IconFlame className="w-3.5 h-3.5" />
                   {weakRuleCount} weak form{weakRuleCount === 1 ? '' : 's'}
                 </span>
               )}
-              {!!dueRows && (
-                <span className="inline-flex items-center gap-1 rounded-lg px-2 py-1 bg-amber-50 text-amber-700">
-                  {dueRows} due
+              {(favoriteMsg || copyTableOk) && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-2 text-emerald-700 dark:text-emerald-400"
+                >
+                  <span>{copyTableOk ? 'Conjugation table copied.' : favoriteMsg}</span>
+                  {favoriteMsg.includes('enabled for Practice') && setTab && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('practice')}
+                      className="font-semibold underline hover:text-emerald-900 dark:hover:text-emerald-200"
+                    >
+                      Open Practice
+                    </button>
+                  )}
                 </span>
-              )}
-              {favoriteMsg && (
-                <span className="text-emerald-700 dark:text-emerald-400">{favoriteMsg}</span>
               )}
             </div>
           </div>
         )}
 
         {detailWord && (
-          <details className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden">
-            <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-stone-700 dark:text-stone-200">
+          <details className="group bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-stone-700 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
               <span>Show full conjugation table</span>
-              <span className="text-xs font-normal text-stone-500">{rows.length} forms</span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-normal tabular-nums text-stone-600 dark:text-stone-400">
+                {rows.length} forms
+                <IconChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+              </span>
             </summary>
             <div className="overflow-x-auto border-t border-stone-200 dark:border-stone-800">
               <table className="w-full text-sm">
                 <thead className="bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 text-xs uppercase tracking-wider">
                   <tr>
-                    <th className="px-4 py-2 text-left font-medium">Form</th>
-                    <th className="px-4 py-2 text-left font-medium">Answer</th>
-                    <th className="px-4 py-2 text-left font-medium">Progress</th>
-                    <th className="px-4 py-2 text-left font-medium hidden md:table-cell">Rule</th>
-                    <th className="px-4 py-2 text-left font-medium hidden sm:table-cell">
+                    <th scope="col" className="px-4 py-2 text-left font-medium">
+                      Form
+                    </th>
+                    <th scope="col" className="px-4 py-2 text-left font-medium">
+                      Answer
+                    </th>
+                    <th scope="col" className="px-4 py-2 text-left font-medium">
+                      Progress
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-2 text-left font-medium hidden md:table-cell"
+                    >
+                      Rule
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-2 text-left font-medium hidden sm:table-cell"
+                    >
                       Actions
                     </th>
                   </tr>
@@ -1283,14 +1411,27 @@ export default function ReferenceViewSub({
                     return (
                       <React.Fragment key={r.type.id}>
                         <tr
-                          onClick={() => setExpandedRow(expanded ? null : r.type.id)}
-                          className={`border-t border-stone-100 dark:border-stone-800 cursor-pointer transition ${expanded ? 'bg-indigo-50/20 dark:bg-indigo-950/10' : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'}`}
+                          className={`border-t border-stone-100 dark:border-stone-800 transition ${expanded ? 'bg-indigo-50/20 dark:bg-indigo-950/15' : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'}`}
                         >
                           <td className="px-4 py-2 text-left">
-                            <div className="font-semibold text-stone-800 dark:text-stone-200">
-                              {r.type.label}
-                            </div>
-                            <div className="text-xs text-stone-600">{r.type.hint}</div>
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              onClick={() => setExpandedRow(expanded ? null : r.type.id)}
+                              className="group/row flex w-full items-start justify-between gap-2 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            >
+                              <span>
+                                <span className="block font-semibold text-stone-800 dark:text-stone-200">
+                                  {r.type.label}
+                                </span>
+                                <span className="block text-xs text-stone-600 dark:text-stone-400">
+                                  {r.type.hint}
+                                </span>
+                              </span>
+                              <IconChevronDown
+                                className={`mt-0.5 h-4 w-4 shrink-0 text-stone-500 transition-transform dark:text-stone-400 ${expanded ? 'rotate-180' : ''}`}
+                              />
+                            </button>
                           </td>
                           <td className="px-4 py-2 text-left">
                             <div className="flex items-center gap-2">
@@ -1300,15 +1441,14 @@ export default function ReferenceViewSub({
                                 type={r.type.id}
                                 colorHighlight={practicePrefs.colorCodeConjugations !== false}
                                 className="text-lg text-stone-900 dark:text-stone-100"
-                                subClassName="text-xs text-stone-600"
+                                subClassName="text-xs text-stone-600 dark:text-stone-400"
                               />
                               <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  speakJapaneseLocal(r.answer);
-                                }}
-                                className="p-1.5 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600 flex-shrink-0"
+                                type="button"
+                                onClick={() => speakJapaneseLocal(r.answer)}
+                                className="inline-flex h-8 w-8 items-center justify-center border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 rounded-lg text-stone-600 dark:text-stone-300 flex-shrink-0"
                                 title={`Speak ${r.type.label}`}
+                                aria-label={`Speak ${r.type.label}`}
                               >
                                 <IconVolume className="w-3.5 h-3.5" />
                               </button>
@@ -1327,11 +1467,11 @@ export default function ReferenceViewSub({
                               )}
                               <span>{r.progress.label}</span>
                             </div>
-                            <div className="mt-1 text-[11px] text-stone-600 hidden sm:block">
+                            <div className="mt-1 text-[11px] tabular-nums text-stone-600 dark:text-stone-400 hidden sm:block">
                               {r.progress.detail}
                             </div>
                           </td>
-                          <td className="px-4 py-2 text-xs text-stone-600 hidden md:table-cell text-left">
+                          <td className="px-4 py-2 text-xs text-stone-600 dark:text-stone-400 hidden md:table-cell text-left">
                             {r.explanation.rule}
                           </td>
                           <td className="px-4 py-2 hidden sm:table-cell">

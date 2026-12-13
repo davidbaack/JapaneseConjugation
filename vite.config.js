@@ -11,6 +11,17 @@ export default defineConfig({
   plugins: [
     devHistoryPlugin(),
     react(),
+    {
+      name: 'production-css-sources',
+      apply: 'build',
+      enforce: 'pre',
+      transform(source, id) {
+        if (!id.replaceAll('\\', '/').endsWith('/src/index.css')) return;
+        // The History panel is DEV-only. Its utilities belong to the dev page,
+        // while production still scans every learner-facing component.
+        return { code: `${source}\n@source not "./components/DevHistoryPanel.jsx";\n`, map: null };
+      },
+    },
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
@@ -135,6 +146,16 @@ export default defineConfig({
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
             return 'vendor-react';
           }
+          // These modules already load with the shell. Keep their shared
+          // helpers in one gzip stream instead of a second eager recovery chunk.
+          if (
+            [
+              '/src/utils/storage.js',
+              '/src/utils/persistenceContracts.js',
+              '/src/utils/savedRecovery.js',
+            ].some((path) => id.endsWith(path))
+          )
+            return 'storage';
         },
       },
     },

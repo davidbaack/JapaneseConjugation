@@ -4,6 +4,8 @@ import { STARTER_VERBS, STARTER_ADJECTIVES } from '../data/starterWords.js';
 import { getSuggestedWord, lookupWordWithGemini } from '../utils/gemini.js';
 import { useTablist } from '../components/useTablist.js';
 import { validateWord, sanitizeField, FIELD_LIMITS } from '../utils/validateWord.js';
+import { wordKey } from '../utils/conjugator.js';
+import { createDictionaryWordMatcher, normalizeWordSearchQuery } from '../utils/wordSearch.js';
 import { useVirtualRows } from '../hooks/useVirtualRows.js';
 import {
   VERB_GROUP_IDS,
@@ -18,6 +20,11 @@ const LIST_VIEWPORT = 600; // fixed scroll-container height when windowing
 const VIRTUAL_THRESHOLD = 60; // only window once the list exceeds this many rows
 const AI_HELP_UNAVAILABLE_MESSAGE = 'AI help is unavailable right now. Try again later.';
 const SUGGESTION_UNAVAILABLE_MESSAGE = 'Suggestions are unavailable right now. Try again later.';
+const ADJECTIVE_GROUP_IDS = ['i-adjective', 'na-adjective'];
+
+function groupMatchesDictionary(group, isAdj) {
+  return (isAdj ? ADJECTIVE_GROUP_IDS : VERB_GROUP_IDS).includes(group);
+}
 
 function isTransportOrProxyError(error) {
   const msg = String(error?.message || error || '').toLowerCase();
@@ -56,11 +63,15 @@ export default function CustomDictionaryViewSub({
   const selectDictTab = (id) => {
     setDictTab(id);
     setShowBuiltIns(false);
-    resetAdd();
+    setTableFilter('');
+    setConfirmDelete(null);
+    resetAdd(id);
   };
   const { tabProps, panelProps } = useTablist(['verbs', 'adjectives'], dictTab, selectDictTab);
   const [showAdd, setShowAdd] = useState(false);
+  const [entryMode, setEntryMode] = useState('ai');
   const [showBuiltIns, setShowBuiltIns] = useState(false);
+  const [tableFilter, setTableFilter] = useState('');
   const [query, setQuery] = useState('');
   const [addPhase, setAddPhase] = useState('idle');
   const [suggestion, setSuggestion] = useState(null);
@@ -72,7 +83,7 @@ export default function CustomDictionaryViewSub({
   const [suggErr, setSuggErr] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(null);
   const suggGen = useRef(0);
-  const lookupCancelledRef = useRef(false);
+  const lookupRequestRef = useRef(null);
 
   const isAdj = dictTab === 'adjectives';
   const geminiAvailable = aiToolsEnabled && !!geminiKey;
@@ -80,7 +91,16 @@ export default function CustomDictionaryViewSub({
   const customWords = isAdj ? customAdjectives : customVerbs;
   const setCustomWords = isAdj ? setCustomAdjectives : setCustomVerbs;
   const corpusWords = useMemo(() => [...starterWords, ...customWords], [customWords, starterWords]);
-  const displayedWords = showBuiltIns ? corpusWords : customWords;
+  const customWordKeys = useMemo(() => new Set(customWords.map((w) => wordKey(w))), [customWords]);
+  const baseDisplayedWords = showBuiltIns ? corpusWords : customWords;
+  const normalizedFilter = normalizeWordSearchQuery(tableFilter);
+  const displayedWords = useMemo(
+    () =>
+      normalizedFilter
+        ? baseDisplayedWords.filter(createDictionaryWordMatcher(normalizedFilter))
+        : baseDisplayedWords,
+    [baseDisplayedWords, normalizedFilter],
+  );
 
   // Window the table once the list gets long so a large dictionary stays smooth
   // (improvement #12). Below the threshold we render everything (no windowing).
@@ -103,7 +123,11 @@ export default function CustomDictionaryViewSub({
     try {
       const r = await getSuggestedWord(wlist, geminiKey, isAdj);
       if (gen !== suggGen.current) return;
-      if (wlist.some((v) => v.dict === r.dict)) {
+      if (!groupMatchesDictionary(r.group, isAdj)) {
+        setSuggErr(SUGGESTION_UNAVAILABLE_MESSAGE);
+        return;
+      }
+      if (wlist.some((v) => wordKey(v) === wordKey(r))) {
         setSuggErr('Suggestion was already in your list — try again');
         return;
       }
@@ -122,37 +146,49 @@ export default function CustomDictionaryViewSub({
     setSuggLoading(false);
   }, [geminiAvailable, dictTab]);
 
-  function resetAdd() {
+  useEffect(() => () => lookupRequestRef.current?.abort(), []);
+
+  function resetAdd(nextTab = dictTab) {
+    lookupRequestRef.current?.abort();
     setShowAdd(false);
+    setEntryMode('ai');
     setQuery('');
     setAddPhase('idle');
     setSuggestion(null);
     setAddError('');
-    setMf({ dict: '', reading: '', meaning: '', group: isAdj ? 'i-adjective' : 'ichidan' });
+    setMf({
+      dict: '',
+      reading: '',
+      meaning: '',
+      group: nextTab === 'adjectives' ? 'i-adjective' : 'ichidan',
+    });
     setMErr('');
   }
 
   async function lookup() {
     if (!query.trim()) return;
     if (addPhase === 'loading') {
-      lookupCancelledRef.current = true;
+      lookupRequestRef.current?.abort();
       setAddPhase('idle');
       return;
     }
-    lookupCancelledRef.current = false;
+    lookupRequestRef.current?.abort();
+    const request = new AbortController();
+    lookupRequestRef.current = request;
     setAddPhase('loading');
     setAddError('');
     try {
-      const r = await lookupWordWithGemini(query, geminiKey, isAdj);
-      if (!lookupCancelledRef.current) {
-        setSuggestion(r);
-        setAddPhase('confirming');
-      }
+      const r = await lookupWordWithGemini(query, geminiKey, isAdj, { signal: request.signal });
+      if (request.signal.aborted) return;
+      setSuggestion(r);
+      setAddPhase('confirming');
     } catch (e) {
-      if (!lookupCancelledRef.current) {
+      if (!request.signal.aborted) {
         setAddPhase('error');
         setAddError(calmAIError(e, AI_HELP_UNAVAILABLE_MESSAGE));
       }
+    } finally {
+      if (lookupRequestRef.current === request) lookupRequestRef.current = null;
     }
   }
 
@@ -164,8 +200,17 @@ export default function CustomDictionaryViewSub({
       reading: sanitizeField(rawWord.reading, FIELD_LIMITS.reading),
       meaning: sanitizeField(rawWord.meaning, FIELD_LIMITS.meaning),
     };
-    if (corpusWords.some((v) => v.dict === word.dict)) {
-      setAddError(`${word.dict} is already in your list`);
+    if (!groupMatchesDictionary(word.group, isAdj)) {
+      const msg = isAdj ? 'Choose a Japanese adjective to add.' : 'Choose a Japanese verb to add.';
+      setAddError(msg);
+      setMErr(msg);
+      setAddPhase('error');
+      return;
+    }
+    if (corpusWords.some((v) => wordKey(v) === wordKey(word))) {
+      const msg = `${word.dict} is already in your list`;
+      setAddError(msg);
+      setMErr(msg);
       setAddPhase('error');
       return;
     }
@@ -211,23 +256,25 @@ export default function CustomDictionaryViewSub({
         className="flex gap-2 p-1 bg-stone-100 dark:bg-stone-950 rounded-xl border border-stone-200 dark:border-stone-800"
       >
         <button
+          type="button"
           {...tabProps('verbs')}
           onClick={() => selectDictTab('verbs')}
-          className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition ${
+          className={`flex-1 py-1.5 rounded-lg text-xs font-medium ${
             dictTab === 'verbs'
               ? 'bg-white dark:bg-stone-600 text-stone-800 dark:text-white shadow-sm'
-              : 'text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'
+              : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200'
           }`}
         >
           Verbs
         </button>
         <button
+          type="button"
           {...tabProps('adjectives')}
           onClick={() => selectDictTab('adjectives')}
-          className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition ${
+          className={`flex-1 py-1.5 rounded-lg text-xs font-medium ${
             dictTab === 'adjectives'
               ? 'bg-white dark:bg-stone-600 text-stone-800 dark:text-white shadow-sm'
-              : 'text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'
+              : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200'
           }`}
         >
           Adjectives
@@ -250,7 +297,11 @@ export default function CustomDictionaryViewSub({
               {showBuiltIns ? 'Hide built-ins' : `Show ${starterWords.length} built-ins`}
             </button>
             <button
-              onClick={() => setShowAdd(!showAdd)}
+              type="button"
+              onClick={() => {
+                if (showAdd) resetAdd();
+                else setShowAdd(true);
+              }}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm transition"
             >
               <IconPlus className="w-4 h-4" />
@@ -262,24 +313,25 @@ export default function CustomDictionaryViewSub({
         {geminiAvailable && (
           <div className="bg-indigo-50 dark:bg-indigo-950/20 border border-indigo-200 dark:border-indigo-900 rounded-2xl p-4">
             <div className="flex items-center justify-between mb-2">
-              <div className="text-xs uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-medium">
+              <div className="text-xs uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-medium">
                 💡 Suggested next {isAdj ? 'adjective' : 'verb'}
               </div>
               <button
+                type="button"
                 onClick={() => fetchSugg()}
                 disabled={suggLoading}
-                className="text-xs text-indigo-500 hover:text-indigo-700 disabled:opacity-50 transition"
+                className="text-xs font-medium text-indigo-700 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-100 disabled:opacity-50 transition"
               >
                 {suggLoading ? '...' : sugg || suggErr ? 'Suggest another' : 'Suggest word'}
               </button>
             </div>
             <div role="status" aria-live="polite">
               {suggLoading && !sugg && (
-                <div className="text-sm text-indigo-400 italic">
+                <div className="text-sm text-indigo-700 dark:text-indigo-300 italic">
                   Finding a good next {isAdj ? 'adjective' : 'verb'} for you…
                 </div>
               )}
-              {suggErr && <div className="text-sm text-rose-600">{suggErr}</div>}
+              {suggErr && <div className="text-sm text-rose-600 dark:text-rose-400">{suggErr}</div>}
             </div>
             {sugg && !suggLoading && (
               <div className="flex items-start justify-between gap-3">
@@ -292,7 +344,7 @@ export default function CustomDictionaryViewSub({
                       {sugg.dict}
                     </span>
                     {sugg.dict !== sugg.reading && (
-                      <span className="text-sm text-indigo-600 dark:text-indigo-400" lang="ja">
+                      <span className="text-sm text-indigo-700 dark:text-indigo-300" lang="ja">
                         {sugg.reading}
                       </span>
                     )}
@@ -300,11 +352,12 @@ export default function CustomDictionaryViewSub({
                   <div className="text-sm text-stone-600 dark:text-stone-400 italic">
                     {sugg.meaning}
                   </div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
+                  <div className="text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
                     {sugg.reason}
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => doAdd(sugg)}
                   className="flex-shrink-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium"
                 >
@@ -317,10 +370,52 @@ export default function CustomDictionaryViewSub({
 
         {showAdd && (
           <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-5">
-            <h3 className="font-medium mb-3 text-stone-800 dark:text-stone-200">
-              Add {isAdj ? 'an adjective' : 'a verb'}
-            </h3>
-            {geminiAvailable ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium text-stone-800 dark:text-stone-200">
+                Add {isAdj ? 'an adjective' : 'a verb'}
+              </h3>
+              {geminiAvailable && (
+                <div
+                  role="group"
+                  aria-label="Word entry mode"
+                  className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs dark:border-stone-800 dark:bg-stone-950"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={entryMode === 'ai'}
+                    onClick={() => {
+                      setEntryMode('ai');
+                      setMErr('');
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      entryMode === 'ai'
+                        ? 'bg-stone-800 text-white dark:bg-indigo-600'
+                        : 'text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white'
+                    }`}
+                  >
+                    AI lookup
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={entryMode === 'manual'}
+                    onClick={() => {
+                      lookupRequestRef.current?.abort();
+                      setEntryMode('manual');
+                      setAddError('');
+                      setAddPhase('idle');
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      entryMode === 'manual'
+                        ? 'bg-stone-800 text-white dark:bg-indigo-600'
+                        : 'text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white'
+                    }`}
+                  >
+                    Manual entry
+                  </button>
+                </div>
+              )}
+            </div>
+            {geminiAvailable && entryMode === 'ai' ? (
               addPhase !== 'confirming' ? (
                 <div className="space-y-2">
                   <div className="flex gap-2">
@@ -347,18 +442,21 @@ export default function CustomDictionaryViewSub({
                       autoCorrect="off"
                       autoCapitalize="off"
                       spellCheck="false"
-                      className="flex-1 px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+                      className="flex-1 px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none disabled:opacity-50"
                     />
                     <button
+                      type="button"
                       onClick={lookup}
                       disabled={!query.trim() && addPhase !== 'loading'}
-                      className={`px-4 py-2 disabled:opacity-40 text-white rounded-lg text-sm font-medium min-w-16 ${addPhase === 'loading' ? 'bg-stone-500 hover:bg-stone-600' : 'bg-indigo-600 hover:bg-indigo-700'}`}
+                      className={`px-4 py-2 disabled:opacity-40 text-white rounded-lg text-sm font-medium min-w-16 ${addPhase === 'loading' ? 'bg-stone-600 hover:bg-stone-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}
                     >
                       {addPhase === 'loading' ? 'Cancel' : 'Look up'}
                     </button>
                   </div>
                   <div role="status" aria-live="polite">
-                    {addError && <div className="text-sm text-rose-600">{addError}</div>}
+                    {addError && (
+                      <div className="text-sm text-rose-600 dark:text-rose-400">{addError}</div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -374,25 +472,27 @@ export default function CustomDictionaryViewSub({
                       {suggestion.dict}
                     </div>
                     {suggestion.dict !== suggestion.reading && (
-                      <div className="text-base text-stone-500 dark:text-stone-400 mb-1" lang="ja">
+                      <div className="text-base text-stone-600 dark:text-stone-400 mb-1" lang="ja">
                         {suggestion.reading}
                       </div>
                     )}
-                    <div className="text-sm text-stone-500 dark:text-stone-400 italic">
+                    <div className="text-sm text-stone-600 dark:text-stone-400 italic">
                       {suggestion.meaning}
                     </div>
-                    <div className="text-xs text-stone-400 dark:text-stone-500 mt-1">
+                    <div className="text-xs text-stone-600 dark:text-stone-400 mt-1">
                       {groupLongFor(suggestion.group)}
                     </div>
                   </div>
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={() => doAdd(suggestion)}
                       className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium"
                     >
                       Add {isAdj ? 'adjective' : 'verb'}
                     </button>
                     <button
+                      type="button"
                       onClick={() => {
                         setAddPhase('idle');
                         setSuggestion(null);
@@ -407,11 +507,11 @@ export default function CustomDictionaryViewSub({
               )
             ) : (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="custom-word-dictionary"
-                      className="text-xs text-stone-500 block mb-1"
+                      className="text-xs text-stone-600 dark:text-stone-400 block mb-1"
                     >
                       Dictionary form
                     </label>
@@ -422,13 +522,13 @@ export default function CustomDictionaryViewSub({
                       onChange={(e) => setMf({ ...mf, dict: e.target.value })}
                       placeholder={isAdj ? '美味しい' : '食べる'}
                       lang="ja"
-                      className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none"
+                      className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="custom-word-reading"
-                      className="text-xs text-stone-500 block mb-1"
+                      className="text-xs text-stone-600 dark:text-stone-400 block mb-1"
                     >
                       Reading (kana/romaji)
                     </label>
@@ -439,14 +539,14 @@ export default function CustomDictionaryViewSub({
                       onChange={(e) => setMf({ ...mf, reading: e.target.value })}
                       placeholder={isAdj ? 'oishii' : 'taberu'}
                       lang="ja"
-                      className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none"
+                      className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
                     />
                   </div>
                 </div>
                 <div>
                   <label
                     htmlFor="custom-word-meaning"
-                    className="text-xs text-stone-500 block mb-1"
+                    className="text-xs text-stone-600 dark:text-stone-400 block mb-1"
                   >
                     Meaning
                   </label>
@@ -456,12 +556,14 @@ export default function CustomDictionaryViewSub({
                     value={mf.meaning}
                     onChange={(e) => setMf({ ...mf, meaning: e.target.value })}
                     placeholder={isAdj ? 'delicious' : 'to eat'}
-                    className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
                   />
                 </div>
                 <fieldset>
-                  <legend className="text-xs text-stone-500 block mb-1">Group</legend>
-                  <div className={`grid gap-2 ${isAdj ? 'grid-cols-2' : 'grid-cols-2'}`}>
+                  <legend className="text-xs text-stone-600 dark:text-stone-400 block mb-1">
+                    Group
+                  </legend>
+                  <div className="grid gap-2 grid-cols-2">
                     {manualGroupOptions.map((g) => (
                       <button
                         type="button"
@@ -476,7 +578,7 @@ export default function CustomDictionaryViewSub({
                       >
                         <span className="block leading-tight">{g.label}</span>
                         {g.aliasText && (
-                          <span className="mt-0.5 block text-[10px] leading-tight opacity-70">
+                          <span className="mt-0.5 block text-[11px] leading-tight opacity-80">
                             {g.aliasText}
                           </span>
                         )}
@@ -485,9 +587,10 @@ export default function CustomDictionaryViewSub({
                   </div>
                 </fieldset>
                 <div role="status" aria-live="polite">
-                  {mErr && <div className="text-sm text-rose-600">{mErr}</div>}
+                  {mErr && <div className="text-sm text-rose-600 dark:text-rose-400">{mErr}</div>}
                 </div>
                 <button
+                  type="button"
                   onClick={addManual}
                   className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium text-sm"
                 >
@@ -496,11 +599,28 @@ export default function CustomDictionaryViewSub({
               </div>
             )}
             <button
-              onClick={resetAdd}
-              className="mt-3 text-xs text-stone-400 hover:text-stone-600 dark:text-stone-500 dark:hover:text-stone-400 block"
+              type="button"
+              onClick={() => resetAdd()}
+              className="mt-3 text-xs text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200 block"
             >
               Cancel
             </button>
+          </div>
+        )}
+
+        {(showBuiltIns || customWords.length > 8) && (
+          <div>
+            <label htmlFor="custom-dictionary-filter" className="sr-only">
+              Filter {isAdj ? 'adjectives' : 'verbs'}
+            </label>
+            <input
+              id="custom-dictionary-filter"
+              type="search"
+              value={tableFilter}
+              onChange={(e) => setTableFilter(e.target.value)}
+              placeholder={`Filter ${isAdj ? 'adjectives' : 'verbs'} by kanji, kana, romaji, or meaning…`}
+              className="w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-100"
+            />
           </div>
         )}
 
@@ -511,22 +631,35 @@ export default function CustomDictionaryViewSub({
             onScroll={virtualize ? onScroll : undefined}
           >
             <table className="w-full text-sm">
-              <thead className="bg-stone-50 dark:bg-stone-950 text-stone-500 dark:text-stone-400 text-xs uppercase tracking-wider">
+              <thead className="bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 text-xs uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-2 text-left font-medium">
+                  <th scope="col" className="px-4 py-2 text-left font-medium">
                     {isAdj ? 'Adjective' : 'Verb'}
                   </th>
-                  <th className="px-4 py-2 text-left font-medium">Reading</th>
-                  <th className="px-4 py-2 text-left font-medium hidden sm:table-cell">Meaning</th>
-                  <th className="px-4 py-2 text-left font-medium">Group</th>
-                  <th className="px-4 py-2"></th>
+                  <th scope="col" className="px-4 py-2 text-left font-medium">
+                    Reading
+                  </th>
+                  <th scope="col" className="px-4 py-2 text-left font-medium hidden sm:table-cell">
+                    Meaning
+                  </th>
+                  <th scope="col" className="px-4 py-2 text-left font-medium">
+                    Group
+                  </th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                 {displayedWords.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-sm text-stone-500">
-                      No custom {isAdj ? 'adjectives' : 'verbs'} yet. Add one or show the built-ins.
+                    <td
+                      colSpan={5}
+                      className="px-4 py-10 text-center text-sm text-stone-600 dark:text-stone-400"
+                    >
+                      {normalizedFilter
+                        ? `No ${isAdj ? 'adjectives' : 'verbs'} match “${tableFilter.trim()}”.`
+                        : `No custom ${isAdj ? 'adjectives' : 'verbs'} yet. Add one or show the built-ins.`}
                     </td>
                   </tr>
                 )}
@@ -536,6 +669,7 @@ export default function CustomDictionaryViewSub({
                   </tr>
                 )}
                 {visibleWords.map((v) => {
+                  const key = wordKey(v);
                   const vvs = state?.verbStats?.[v.dict] || {};
                   const totalSeen = Object.values(vvs).reduce((s, x) => s + x.seen, 0);
                   const totalIncorrect = Object.values(vvs).reduce((s, x) => s + x.incorrect, 0);
@@ -543,59 +677,65 @@ export default function CustomDictionaryViewSub({
                     totalSeen > 0
                       ? Math.round(((totalSeen - totalIncorrect) / totalSeen) * 100)
                       : null;
+                  const isCustom = customWordKeys.has(key);
                   return (
                     <tr
-                      key={v.dict}
+                      key={key}
                       className="border-t border-stone-100 dark:border-stone-800 hover:bg-stone-50/50 dark:hover:bg-stone-800/50"
                     >
-                      <td
-                        className="px-4 py-2 font-medium text-stone-900 dark:text-stone-100"
-                        lang="ja"
-                      >
-                        {v.dict}
+                      <td className="px-4 py-2 font-medium text-stone-900 dark:text-stone-100">
+                        <div lang="ja">{v.dict}</div>
+                        <div className="mt-0.5 text-xs font-normal text-stone-600 dark:text-stone-400 sm:hidden">
+                          {v.meaning}
+                        </div>
                       </td>
                       <td className="px-4 py-2 text-stone-600 dark:text-stone-300" lang="ja">
                         {v.reading}
                       </td>
-                      <td className="px-4 py-2 text-stone-500 dark:text-stone-400 hidden sm:table-cell">
+                      <td className="px-4 py-2 text-stone-600 dark:text-stone-400 hidden sm:table-cell">
                         {v.meaning}
                       </td>
                       <td className="px-4 py-2 text-xs">
-                        <div className="text-stone-500 dark:text-stone-400">
+                        <div className="text-stone-600 dark:text-stone-400">
                           {groupLabelFor(v.group)}
                         </div>
                         {acc !== null && (
                           <div
-                            className={`mt-0.5 ${acc >= 80 ? 'text-emerald-600 dark:text-emerald-400' : acc >= 50 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`}
+                            className={`mt-0.5 tabular-nums ${acc >= 80 ? 'text-emerald-700 dark:text-emerald-400' : acc >= 50 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400'}`}
                           >
                             {totalSeen} seen · {acc}%
                           </div>
                         )}
                       </td>
                       <td className="px-4 py-2 text-right">
-                        {customWords.some((customWord) => customWord.dict === v.dict) &&
-                          (confirmDelete === v.dict ? (
+                        {isCustom &&
+                          (confirmDelete === key ? (
                             <span className="flex items-center gap-1 justify-end">
                               <button
+                                type="button"
                                 onClick={() => {
-                                  setCustomWords(customWords.filter((c) => c.dict !== v.dict));
+                                  setCustomWords(customWords.filter((c) => wordKey(c) !== key));
                                   setConfirmDelete(null);
                                 }}
-                                className="text-xs px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded transition"
+                                className="min-h-8 text-xs px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded transition"
                               >
                                 Delete
                               </button>
                               <button
+                                type="button"
                                 onClick={() => setConfirmDelete(null)}
-                                className="text-xs px-2 py-1 text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200 transition"
+                                className="min-h-8 text-xs px-2 py-1 text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200 transition"
                               >
                                 Cancel
                               </button>
                             </span>
                           ) : (
                             <button
-                              onClick={() => setConfirmDelete(v.dict)}
-                              className="text-stone-400 hover:text-rose-600 dark:text-stone-500 dark:hover:text-rose-400 transition"
+                              type="button"
+                              onClick={() => setConfirmDelete(key)}
+                              aria-label={`Delete ${v.dict}`}
+                              title={`Delete ${v.dict}`}
+                              className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-stone-500 hover:bg-rose-50 hover:text-rose-600 dark:text-stone-400 dark:hover:bg-rose-950/30 dark:hover:text-rose-400 transition"
                             >
                               <IconTrash className="w-4 h-4" />
                             </button>

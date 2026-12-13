@@ -3,183 +3,7 @@ import { toHiragana, kanaToRomaji } from './romaji.js';
 import { conjugateItem, surfaceFormFor, isAdjective, wordKey, onbinStem } from './conjugator.js';
 import { CONJ_TYPES, ADJ_TYPES } from '../data/conjugationTypes.js';
 
-const RETIRED_REPAIR_DRILL_LIST_ID = 'repair-drill';
-
-export function resolveDisplayScripts(prefs = DEFAULT_PREFS) {
-  const ds = prefs.displayScripts;
-  if (ds && (ds.kanji || ds.kana || ds.romaji)) {
-    return { kanji: !!ds.kanji, kana: !!ds.kana, romaji: !!ds.romaji };
-  }
-  if (prefs.scriptMode === 'hiragana') return { kanji: false, kana: true, romaji: false };
-  if (prefs.scriptMode === 'romaji') return { kanji: false, kana: false, romaji: true };
-  if (prefs.scriptMode === 'all') return { kanji: true, kana: true, romaji: true };
-  return { kanji: true, kana: true, romaji: false };
-}
-
-export function scriptModeFromDisplay(ds) {
-  if (ds.kanji && ds.kana && ds.romaji) return 'all';
-  if (!ds.kanji && ds.kana && !ds.romaji) return 'hiragana';
-  if (!ds.kanji && !ds.kana && ds.romaji) return 'romaji';
-  return 'kanji';
-}
-
-export function normalizeAnswerMode(value) {
-  return ['input', 'choice', 'self-check', 'speak'].includes(value)
-    ? value
-    : DEFAULT_PREFS.answerMode;
-}
-
-export function resolveKanaAssist(prefs = DEFAULT_PREFS) {
-  if (['off', 'live', 'guided'].includes(prefs?.kanaAssist)) return prefs.kanaAssist;
-  if (prefs?.answerMode === 'guided') return 'guided';
-  if (prefs?.kanaMatchDisplay === 'none') return 'off';
-  if (['color', 'color-count'].includes(prefs?.kanaMatchDisplay)) return 'live';
-  return DEFAULT_PREFS.kanaAssist;
-}
-
-export function autoAdvanceAnswerFormKey(prefs = DEFAULT_PREFS) {
-  const answerMode = normalizeAnswerMode(prefs?.answerMode);
-  if (answerMode !== 'input') return answerMode;
-  return `input-${resolveKanaAssist(prefs)}`;
-}
-
-function defaultAutoAdvanceForAnswerForm(key) {
-  return key === 'input-guided';
-}
-
-export function resolveAutoAdvanceCorrect(prefs = DEFAULT_PREFS) {
-  const key = autoAdvanceAnswerFormKey(prefs);
-  const byForm =
-    prefs?.autoAdvanceCorrectByAnswerForm &&
-    typeof prefs.autoAdvanceCorrectByAnswerForm === 'object'
-      ? prefs.autoAdvanceCorrectByAnswerForm
-      : {};
-  if (Object.prototype.hasOwnProperty.call(byForm, key)) return byForm[key] !== false;
-  return defaultAutoAdvanceForAnswerForm(key);
-}
-
-export function kanaMatchDisplayForPrefs(prefs = DEFAULT_PREFS) {
-  return resolveKanaAssist(prefs) === 'off' ? 'none' : 'color-count';
-}
-
-export function mergePracticePrefs(prefs) {
-  const source = { ...(prefs || {}) };
-  const answerMode = normalizeAnswerMode(source.answerMode);
-  const kanaAssist = resolveKanaAssist(source);
-  const reviewStyle = ['auto', 'forms', 'reading'].includes(source.reviewStyle)
-    ? source.reviewStyle
-    : DEFAULT_PREFS.reviewStyle;
-  const sourceFormStrategy = ['auto', 'dictionary', 'masu', 'mixed'].includes(
-    source.sourceFormStrategy,
-  )
-    ? source.sourceFormStrategy
-    : source.promptForm === 'random' || source.promptForm === 'mixed'
-      ? 'mixed'
-      : source.promptForm === 'polite-present' || source.promptForm === 'masu'
-        ? 'masu'
-        : DEFAULT_PREFS.sourceFormStrategy;
-  delete source.kanaMatchDisplay;
-  delete source.durationSec;
-  delete source.skipDuplicateForms;
-  delete source.trickQuestions;
-  delete source.colorCodeConjugations;
-  delete source.aiGuideTone;
-  delete source.drillMode;
-  delete source.drillDirection;
-  const reviewLimitSource = ['lab', 'recommendation'].includes(source.reviewLimitSource)
-    ? source.reviewLimitSource
-    : '';
-  const rawReviewLimit = Number(source.reviewLimit || 0);
-  const reviewLimit =
-    reviewLimitSource && Number.isFinite(rawReviewLimit) && rawReviewLimit > 0 ? rawReviewLimit : 0;
-  const wordListIds = Array.isArray(source.wordListIds)
-    ? source.wordListIds.filter((id) => id && id !== RETIRED_REPAIR_DRILL_LIST_ID)
-    : DEFAULT_PREFS.wordListIds;
-  const minimalPairReturn =
-    source.minimalPairReturn && typeof source.minimalPairReturn === 'object'
-      ? (() => {
-          const saved = { ...source.minimalPairReturn };
-          if (saved.reviewLimitSource === 'repair') {
-            saved.reviewLimitSource = '';
-            saved.reviewLimit = 0;
-          }
-          if (Array.isArray(saved.wordListIds)) {
-            saved.wordListIds = saved.wordListIds.filter(
-              (id) => id && id !== RETIRED_REPAIR_DRILL_LIST_ID,
-            );
-          }
-          return saved;
-        })()
-      : DEFAULT_PREFS.minimalPairReturn;
-  const displayScripts = source.displayScripts
-    ? { ...DEFAULT_PREFS.displayScripts, ...source.displayScripts }
-    : resolveDisplayScripts(source);
-  const autoAdvanceCorrectUserSet = !!source.autoAdvanceCorrectUserSet;
-  const activeAutoAdvanceKey = autoAdvanceAnswerFormKey({ ...source, answerMode, kanaAssist });
-  const autoAdvanceCorrectByAnswerForm =
-    source.autoAdvanceCorrectByAnswerForm &&
-    typeof source.autoAdvanceCorrectByAnswerForm === 'object' &&
-    !Array.isArray(source.autoAdvanceCorrectByAnswerForm)
-      ? Object.fromEntries(
-          Object.entries(source.autoAdvanceCorrectByAnswerForm)
-            .filter(([key]) =>
-              ['input-guided', 'input-live', 'input-off', 'choice', 'self-check', 'speak'].includes(
-                key,
-              ),
-            )
-            .map(([key, value]) => [key, value !== false]),
-        )
-      : {};
-  if (
-    autoAdvanceCorrectUserSet &&
-    !Object.prototype.hasOwnProperty.call(autoAdvanceCorrectByAnswerForm, activeAutoAdvanceKey)
-  ) {
-    autoAdvanceCorrectByAnswerForm[activeAutoAdvanceKey] = source.autoAdvanceCorrect !== false;
-  }
-  const autoAdvanceCorrect = resolveAutoAdvanceCorrect({
-    ...source,
-    answerMode,
-    kanaAssist,
-    autoAdvanceCorrectByAnswerForm,
-  });
-  let wordGroups = Array.isArray(source.wordGroups)
-    ? [...source.wordGroups]
-    : DEFAULT_PREFS.wordGroups;
-  const oldAllGroups = ['ichidan', 'godan', 'suru', 'kuru', 'i-adjective', 'na-adjective'];
-  if (
-    Array.isArray(source.wordGroups) &&
-    oldAllGroups.every((id) => source.wordGroups.includes(id)) &&
-    !wordGroups.includes('irregular-adjective')
-  ) {
-    wordGroups = [...wordGroups, 'irregular-adjective'];
-  }
-  for (const key of Object.keys(source)) {
-    if (!Object.prototype.hasOwnProperty.call(DEFAULT_PREFS, key)) delete source[key];
-  }
-  return {
-    ...DEFAULT_PREFS,
-    ...source,
-    answerMode,
-    kanaAssist,
-    displayScripts,
-    autoAdvanceCorrect,
-    autoAdvanceCorrectUserSet,
-    autoAdvanceCorrectByAnswerForm,
-    reviewStyle,
-    sourceFormStrategy,
-    promptForm:
-      sourceFormStrategy === 'mixed'
-        ? 'random'
-        : sourceFormStrategy === 'masu'
-          ? 'polite-present'
-          : 'dictionary',
-    wordGroups,
-    wordListIds,
-    minimalPairReturn,
-    reviewLimit,
-    reviewLimitSource,
-  };
-}
+import { resolveDisplayScripts } from './practicePrefs.js';
 
 export function formDisplay(kana, prefs = DEFAULT_PREFS, word = null, typeId = null) {
   const ds = resolveDisplayScripts(prefs);
@@ -279,34 +103,6 @@ export function cleanEnglishAction(meaning = '') {
       .split(';')[0]
       .trim()
       .replace(/^to\s+/i, '') || 'do it'
-  );
-}
-
-function firstTopLevelSense(meaning = '') {
-  const source = String(meaning || '').trim();
-  if (!source) return '';
-
-  let depth = 0;
-  for (let index = 0; index < source.length; index += 1) {
-    const char = source[index];
-    if (char === '(') depth += 1;
-    if (char === ')') depth = Math.max(0, depth - 1);
-    if (depth === 0 && (char === ';' || char === ',' || char === '/')) {
-      return source.slice(0, index).trim();
-    }
-  }
-  return source;
-}
-
-// Exercises need one stable, scannable sense while Lookup remains the place for
-// complete dictionary coverage. Starter vocabulary can provide a curated
-// exerciseMeaning; imported and custom words fall back to their first sense.
-export function exerciseMeaningForWord(item) {
-  if (!item) return '';
-  return (
-    String(item.exerciseMeaning || '').trim() ||
-    firstTopLevelSense(item.meaning) ||
-    String(item.meaning || '').trim()
   );
 }
 
@@ -555,8 +351,10 @@ const GERUND_WORDS = {
 };
 
 const THIRD_PERSON_WORDS = {
+  be: 'is',
   do: 'does',
   go: 'goes',
+  have: 'has',
 };
 
 // Conjugate only the first (head) word of a phrase, preserving the remainder.
@@ -669,7 +467,7 @@ function splitPastActionParts(action = '') {
   return parts.map((part) => part.trim().replace(/^to\s+/i, '')).filter(Boolean);
 }
 
-function mapPastActionMeaning(meaning, fn) {
+function mapVerbGlosses(meaning, fn) {
   return splitPastActionParts(meaning).map(fn).join(' / ');
 }
 
@@ -720,17 +518,10 @@ export function englishForForm(item, type) {
   }
   const action = cleanEnglishAction(item.meaning);
   const present = presentPhrase(action);
-  const past = mapPastActionMeaning(item.meaning, pastPhrase);
+  const past = mapVerbGlosses(item.meaning, pastPhrase);
   const negative = negativePhrase(action);
   const pastNegative = pastNegativePhrase(action);
-  const conditionalPast = mapPastActionMeaning(
-    item.meaning,
-    (a) => `if/when someone ${pastPhrase(a)}`,
-  );
-  const conditionalPastPolite = mapPastActionMeaning(
-    item.meaning,
-    (a) => `if/when someone ${pastPhrase(a)} (polite)`,
-  );
+  const conditionalTara = mapVerbGlosses(item.meaning, (a) => `if/when someone ${thirdPerson(a)}`);
   const M = {
     'plain-past': past,
     'plain-negative': negative,
@@ -742,7 +533,7 @@ export function englishForForm(item, type) {
     'masu-stem': `${action} stem`,
     'polite-volitional': `let's ${action} (polite)`,
     'polite-te': `${action} and... (polite)`,
-    'polite-conditional-tara': conditionalPastPolite,
+    'polite-conditional-tara': `${conditionalTara} (polite)`,
     honorific: `${action} (honorific, someone else's action)`,
     'honorific-polite': `${action} (honorific polite, someone else's action)`,
     humble: `${action} (humble, my/our action)`,
@@ -758,8 +549,11 @@ export function englishForForm(item, type) {
     'potential-past-negative': `could not ${action} / was not able to ${action}`,
     'potential-conditional-ba': mapActionMeaning(item.meaning, (a) => `if someone can ${a}`),
     volitional: `let's ${action}`,
-    'conditional-tara': conditionalPast,
-    'negative-conditional-tara': `if/when someone did not ${action}`,
+    'conditional-tara': conditionalTara,
+    'negative-conditional-tara': mapVerbGlosses(
+      item.meaning,
+      (a) => `if/when someone does not ${a}`,
+    ),
     'conditional-ba': mapActionMeaning(item.meaning, (a) => `if someone ${thirdPerson(a)}`),
     'negative-conditional-ba': mapActionMeaning(item.meaning, (a) => `if someone does not ${a}`),
     'potential-negative-conditional-ba': mapActionMeaning(
@@ -870,6 +664,8 @@ export function englishForForm(item, type) {
       (a) => `was not ${gerund(a)} / had not been ${gerund(a)} (polite)`,
     ),
     'negative-te': mapActionMeaning(item.meaning, (a) => `without ${gerund(a)}`),
+    'connecting-tari': `do things like ${gerund(action)}`,
+    'connecting-nagara': `while ${gerund(action)}`,
     'negative-te-connective': mapActionMeaning(
       item.meaning,
       (a) => `not ${gerund(a)}, and... / because someone does not ${a}`,
@@ -883,11 +679,6 @@ export function englishForForm(item, type) {
     obligation: `must ${action}`,
   };
   return M[type] || item.meaning;
-}
-
-export function exerciseEnglishForForm(item, type) {
-  if (!item) return '';
-  return englishForForm({ ...item, meaning: exerciseMeaningForWord(item) }, type);
 }
 
 export function editDistance(a, b) {
