@@ -93,12 +93,10 @@ import {
 } from './study/StudyReviewPanels.jsx';
 import { StudyFocusBar } from './study/StudyFocusBar.jsx';
 import { AnswerInputPanel, PracticeAnswerTip } from './study/AnswerInputPanel.jsx';
-import PracticeSelector from './study/PracticeSelector.jsx';
 import FormStrengthPanel from './study/FormStrengthPanel.jsx';
 import { buildFormStrengthRows } from '../utils/formStrength.js';
 import {
   effectiveTypeIdsForPracticeSelection,
-  normalizePracticeSelection,
   practiceSelectionForTypeIds,
   togglePracticeTypeSelection,
   updateStatePracticeSelection,
@@ -131,8 +129,8 @@ function focusWithoutScroll(element) {
   if (!element || typeof window === 'undefined') return;
   // Mounting/restoring an exercise must not interrupt tablist navigation.
   if (document.activeElement?.getAttribute('role') === 'tab') return;
-  // Replacing an ineligible exercise must leave the learner in the chooser.
-  if (document.activeElement?.closest('[aria-label="Practice selection"]')) return;
+  // Replacing an ineligible exercise must leave the learner in the form list.
+  if (document.activeElement?.closest('aside[aria-label="Form strength"]')) return;
   const scrollX = window.scrollX;
   const scrollY = window.scrollY;
   element.focus({ preventScroll: true });
@@ -589,6 +587,8 @@ export default function StudyView({ mode = 'practice' }) {
   );
   const [selectionStatus, setSelectionStatus] = useState('');
   const inputRef = useRef(null);
+  const exerciseRef = useRef(null);
+  const focusExercise = useCallback(() => exerciseRef.current?.focus(), []);
   const nextButtonRef = useRef(null);
   const focusSeededRef = useRef(false);
   const autoAdvanceRef = useRef(null);
@@ -707,12 +707,10 @@ export default function StudyView({ mode = 'practice' }) {
   );
   const reverseDrill = current?.type === DICTIONARY_TYPE_ID;
   const sourceTypeForReading = current?.sourceType || 'plain-past';
+  const { cards, weakness } = state;
   const formStrengthRows = useMemo(
-    () =>
-      transformationMode
-        ? []
-        : buildFormStrengthRows(state, activeMinimalPairSet?.typeIds || enabledTypes),
-    [state, enabledTypes, activeMinimalPairSet, transformationMode],
+    () => (transformationMode ? [] : buildFormStrengthRows({ cards, weakness })),
+    [cards, weakness, transformationMode],
   );
   const sourceForm = current
     ? reverseDrill
@@ -1289,30 +1287,29 @@ export default function StudyView({ mode = 'practice' }) {
     };
   }, []);
 
-  function applyPracticeSelection(nextSelection, message, blockedMessage) {
-    const currentSelection = normalizePracticeSelection(state.practiceSelection);
-    const resolvedSelection = nextSelection(currentSelection);
-    if (JSON.stringify(resolvedSelection) === JSON.stringify(currentSelection)) {
-      setSelectionStatus(blockedMessage || message);
-      return;
-    }
-    preparedNextCardRef.current = null;
-    setState((prev) => updateStatePracticeSelection(prev, resolvedSelection));
-    setSelectionStatus(message);
-  }
-
-  function togglePracticeSelectionType(typeId) {
-    const type = PRACTICE_FORM_CHOICE_BY_ID.get(typeId);
-    if (!type) return;
-    const wasSelected = effectiveTypeIdsForPracticeSelection(state.practiceSelection).includes(
-      typeId,
-    );
-    applyPracticeSelection(
-      (selection) => togglePracticeTypeSelection(selection, typeId),
-      `${type.choiceLabel} ${wasSelected ? 'removed from' : 'added to'} Practice.`,
-      'Keep at least one form selected. Choose another form before removing this one.',
-    );
-  }
+  const togglePracticeSelectionType = useCallback(
+    (typeId) => {
+      const type = PRACTICE_FORM_CHOICE_BY_ID.get(typeId);
+      if (!type) return;
+      const selectedTypes = effectiveTypeIdsForPracticeSelection(state.practiceSelection);
+      const wasSelected = selectedTypes.includes(typeId);
+      if (wasSelected && selectedTypes.length === 1) {
+        setSelectionStatus(
+          'Keep at least one form selected. Choose another form before removing this one.',
+        );
+        return;
+      }
+      preparedNextCardRef.current = null;
+      setState((prev) =>
+        updateStatePracticeSelection(
+          prev,
+          togglePracticeTypeSelection(prev.practiceSelection, typeId),
+        ),
+      );
+      setSelectionStatus(`${type.label} ${wasSelected ? 'removed from' : 'added to'} Practice.`);
+    },
+    [setState, state.practiceSelection],
+  );
 
   function speakJapaneseLocal(text, rateVal = 0.85) {
     // Prefer a recorded clip with TTS fallback (improvement #18).
@@ -1326,6 +1323,21 @@ export default function StudyView({ mode = 'practice' }) {
       </div>
     );
   }
+
+  const exerciseGridClass = transformationMode
+    ? ''
+    : 'grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_16rem]';
+  const formPanel = !transformationMode && (
+    <FormStrengthPanel
+      rows={formStrengthRows}
+      selection={state.practiceSelection}
+      currentTypeId={reverseDrill ? sourceTypeForReading : current?.type}
+      onToggleType={togglePracticeSelectionType}
+      onSkipToExercise={current ? focusExercise : undefined}
+      statusMessage={selectionStatus}
+      feedback={current && phase === 'reviewing' ? reviewRecord?.formStrengthChange : null}
+    />
+  );
 
   if (!current) {
     const focusedWord = sessionFilterWord || focusWordLock;
@@ -1350,14 +1362,6 @@ export default function StudyView({ mode = 'practice' }) {
     return (
       <div className={transformationMode ? 'mx-auto max-w-3xl' : 'mx-auto max-w-6xl'}>
         <div className="order-1 min-w-0 space-y-4 max-[359px]:space-y-3 xl:w-full">
-          {!transformationMode && (
-            <PracticeSelector
-              key="practice-selection"
-              selection={state.practiceSelection}
-              onToggleType={togglePracticeSelectionType}
-              statusMessage={selectionStatus}
-            />
-          )}
           {hasSessionFilter && (
             <StudyFocusBar
               allWords={verbs}
@@ -1367,81 +1371,84 @@ export default function StudyView({ mode = 'practice' }) {
               onFormGroupChange={chooseFocusFormGroup}
             />
           )}
-          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-12 text-center">
-            {incompatibleWord && recoveryTypes.length ? (
-              <div className="space-y-4 text-left">
-                <h2 className="font-semibold text-stone-800 dark:text-stone-100">
-                  Choose compatible forms for <span lang="ja">{focusedWord.dict}</span>
-                </h2>
-                <p className="text-sm text-stone-600 dark:text-stone-300">
-                  This word uses the {groupDisplayLabel(focusedWord.group)} pattern. Your selected
-                  forms ({enabledTypes.map((type) => getTypeInfo(type).label).join(', ')}) do not
-                  apply to it.
-                </p>
-                <p className="text-sm text-stone-600 dark:text-stone-300">
-                  Practicing {recoveryGroup.label} will replace your selection with these{' '}
-                  {recoveryTypes.length} forms and keep this word selected:
-                </p>
-                <ul className="list-disc pl-5 text-sm text-stone-600 dark:text-stone-300">
-                  {recoveryTypes.map((type) => (
-                    <li key={type}>{getTypeInfo(type).label}</li>
-                  ))}
-                </ul>
-                <div className="flex flex-wrap gap-2">
+          <div key="practice-exercise" className={exerciseGridClass}>
+            {formPanel}
+            <div className="rounded-2xl border border-stone-200 bg-white p-12 text-center dark:border-stone-800 dark:bg-stone-900 xl:col-start-1 xl:row-start-1">
+              {incompatibleWord && recoveryTypes.length ? (
+                <div className="space-y-4 text-left">
+                  <h2 className="font-semibold text-stone-800 dark:text-stone-100">
+                    Choose compatible forms for <span lang="ja">{focusedWord.dict}</span>
+                  </h2>
+                  <p className="text-sm text-stone-600 dark:text-stone-300">
+                    This word uses the {groupDisplayLabel(focusedWord.group)} pattern. Your selected
+                    forms ({enabledTypes.map((type) => getTypeInfo(type).label).join(', ')}) do not
+                    apply to it.
+                  </p>
+                  <p className="text-sm text-stone-600 dark:text-stone-300">
+                    Practicing {recoveryGroup.label} will replace your selection with these{' '}
+                    {recoveryTypes.length} forms and keep this word selected:
+                  </p>
+                  <ul className="list-disc pl-5 text-sm text-stone-600 dark:text-stone-300">
+                    {recoveryTypes.map((type) => (
+                      <li key={type}>{getTypeInfo(type).label}</li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetActiveAttempt();
+                        setSessionFilterFormGroupId(null);
+                        onFocusConsumed?.();
+                        setState((prev) =>
+                          updateStatePracticeSelection(
+                            prev,
+                            practiceSelectionForTypeIds(recoveryTypes),
+                          ),
+                        );
+                      }}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
+                    >
+                      Practice {recoveryGroup.label}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToOverview}
+                      className="px-4 py-2 border border-stone-200 dark:border-stone-800 rounded-lg text-sm"
+                    >
+                      Keep selected forms; choose another word
+                    </button>
+                  </div>
+                </div>
+              ) : hasSessionFilter ? (
+                <>
+                  <p className="text-stone-600 dark:text-stone-300 mb-2">No cards for this focus</p>
+                  <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
+                    Try a different word or form type.
+                  </p>
                   <button
-                    type="button"
-                    onClick={() => {
-                      resetActiveAttempt();
-                      setSessionFilterFormGroupId(null);
-                      onFocusConsumed?.();
-                      setState((prev) =>
-                        updateStatePracticeSelection(
-                          prev,
-                          practiceSelectionForTypeIds(recoveryTypes),
-                        ),
-                      );
-                    }}
+                    onClick={returnToOverview}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
                   >
-                    Practice {recoveryGroup.label}
+                    Clear focus
                   </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-stone-600 dark:text-stone-300 mb-2">No cards available</p>
+                  <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
+                    No words are available for this selection. Choose another form or restore words
+                    from Tools.
+                  </p>
                   <button
-                    type="button"
-                    onClick={returnToOverview}
-                    className="px-4 py-2 border border-stone-200 dark:border-stone-800 rounded-lg text-sm"
+                    onClick={() => setTab('tools')}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
                   >
-                    Keep selected forms; choose another word
+                    Open Tools
                   </button>
-                </div>
-              </div>
-            ) : hasSessionFilter ? (
-              <>
-                <p className="text-stone-600 dark:text-stone-300 mb-2">No cards for this focus</p>
-                <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
-                  Try a different word or form type.
-                </p>
-                <button
-                  onClick={returnToOverview}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
-                >
-                  Clear focus
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="text-stone-600 dark:text-stone-300 mb-2">No cards available</p>
-                <p className="text-xs text-stone-600 dark:text-stone-500 mb-4">
-                  No words are available for this selection. Choose another form or restore words
-                  from Tools.
-                </p>
-                <button
-                  onClick={() => setTab('tools')}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
-                >
-                  Open Tools
-                </button>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -2803,14 +2810,6 @@ export default function StudyView({ mode = 'practice' }) {
           </div>
         )}
         {!transformationMode && (
-          <PracticeSelector
-            key="practice-selection"
-            selection={state.practiceSelection}
-            onToggleType={togglePracticeSelectionType}
-            statusMessage={selectionStatus}
-          />
-        )}
-        {!transformationMode && (
           <section
             aria-label="Answer settings"
             className="rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900"
@@ -2898,21 +2897,15 @@ export default function StudyView({ mode = 'practice' }) {
             </div>
           </section>
         )}
-        <div
-          className={
-            transformationMode
-              ? ''
-              : 'grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_16rem]'
-          }
-        >
-          {!transformationMode && (
-            <FormStrengthPanel
-              rows={formStrengthRows}
-              currentTypeId={practicedType}
-              feedback={phase === 'reviewing' ? reviewRecord?.formStrengthChange : null}
-            />
-          )}
-          <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+        <div key="practice-exercise" className={exerciseGridClass}>
+          {formPanel}
+          <div
+            ref={exerciseRef}
+            role={transformationMode ? undefined : 'region'}
+            aria-label={transformationMode ? undefined : 'Practice exercise'}
+            tabIndex={transformationMode ? undefined : -1}
+            className="min-w-0 xl:col-start-1 xl:row-start-1"
+          >
             <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
               <div className="px-4 pb-3 pt-4 text-center max-[359px]:pt-2 sm:px-6 sm:pb-8 sm:pt-8">
                 <div className="mb-3 grid grid-cols-2 items-start gap-x-2 gap-y-1 max-[359px]:mb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0">

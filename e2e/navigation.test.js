@@ -10,7 +10,7 @@ const TABS = [
 ];
 
 const VIEW_ANCHORS = {
-  practice: () => /Practicing \d+ forms?/,
+  practice: () => 'Form strength',
   stats: () => /See what is getting easier/,
   learn: () => /Conjugation formation guide/,
   drills: () => /Pick a drill and start/,
@@ -21,7 +21,7 @@ const VIEW_ANCHORS = {
 async function gotoFreshApp(page) {
   await page.goto('/');
   // Background service-worker traffic can outlast the usable app in Firefox.
-  await expect(page.getByRole('button', { name: 'Choose forms', exact: true })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Find a form' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
   await page.evaluate(async () => {
     const registrations = navigator.serviceWorker
@@ -32,7 +32,7 @@ async function gotoFreshApp(page) {
     await Promise.all(keys.map((key) => window.caches.delete(key)));
   });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Choose forms', exact: true })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Find a form' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
 }
 
@@ -60,11 +60,8 @@ test.describe('Tab navigation', () => {
     await expect(practiceTab).toHaveClass(/font-semibold/);
     const answer = page.getByPlaceholder('Type romaji or kana...');
     await expect(answer).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Practicing 8 forms' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Choose forms', exact: true })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(8);
+    await expect(page.getByRole('button', { name: 'Choose forms', exact: true })).toHaveCount(0);
     await expect(page.getByText('Change', { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Mixed practice/)).toHaveCount(0);
     await answer.scrollIntoViewIfNeeded();
@@ -89,11 +86,9 @@ test.describe('Tab navigation', () => {
     }));
     expect(pageWidth.scrollWidth).toBe(pageWidth.clientWidth);
 
-    await page.getByRole('button', { name: 'Choose forms', exact: true }).click();
-    await expect(page.getByRole('checkbox', { name: 'Past · plain', exact: true })).toBeVisible();
-    await expect(page.getByRole('checkbox', { name: 'Past · polite', exact: true })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Plain Past', exact: true })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Polite Past', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-    await page.getByRole('button', { name: 'Hide form chooser', exact: true }).click();
 
     for (const height of [720, 400]) {
       // A short viewport approximates the space available above a phone keyboard.
@@ -107,13 +102,12 @@ test.describe('Tab navigation', () => {
     }
   });
 
-  test('practice summary stays compact on desktop', async ({ page }) => {
+  test('the form list replaces the separate Practice summary', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await gotoFreshApp(page);
-    const selection = page.getByRole('region', { name: 'Practice selection' });
-    await expect(selection.getByRole('heading', { name: 'Practicing 8 forms' })).toBeVisible();
-    expect((await selection.boundingBox())?.height).toBeLessThan(160);
-    await expect(selection.getByRole('checkbox')).toHaveCount(0);
+    const list = page.getByRole('complementary', { name: 'Form strength' });
+    await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(8);
+    await expect(page.getByRole('heading', { name: /Practicing \d+ forms?/ })).toHaveCount(0);
   });
 
   test('tools exposes lookup, check, words, lists, and custom words', async ({ page }) => {

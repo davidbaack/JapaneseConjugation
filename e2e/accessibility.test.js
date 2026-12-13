@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 
 const SURFACES = [
-  { tab: 'Practice', anchor: 'Practicing 8 forms' },
+  { tab: 'Practice', anchor: 'Form strength' },
   { tab: 'Guide', anchor: 'Build the conjugation step by step.' },
   { tab: 'Learn', anchor: 'Conjugation formation guide' },
   { tab: 'Tools', anchor: 'Lookup, check, word lists, and word management.' },
@@ -65,47 +65,50 @@ test.describe('Serious and critical accessibility checks', () => {
     await expectNoSeriousViolations(page, 'answer feedback');
   });
 
-  test('form chooser supports keyboard opening, search, and checkboxes', async ({ page }) => {
+  test('the form list supports keyboard selection and a shortcut to the exercise', async ({
+    page,
+  }) => {
     await page.goto('/');
-    const choose = page.getByRole('button', { name: 'Choose forms', exact: true });
-    await choose.focus();
-    await page.keyboard.press('Enter');
     const search = page.getByRole('searchbox', { name: 'Find a form' });
-    await page.keyboard.press('Tab');
-    await expect(search).toBeFocused();
     await search.fill('potential');
-    const form = page.getByRole('checkbox', { name: 'Potential · plain', exact: true });
+    const form = page.getByRole('checkbox', { name: 'Potential', exact: true });
     await form.focus();
     await page.keyboard.press('Space');
     await expect(form).toBeChecked();
-    await expect(page.getByRole('heading', { name: 'Practicing 9 forms' })).toBeVisible();
-    await page.getByRole('button', { name: 'Close form chooser', exact: true }).click();
-    await expect(choose).toBeFocused();
+    await expect(page.getByText('9 selected', { exact: true })).toBeVisible();
+    await search.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Skip to exercise' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: 'Practice exercise' })).toBeFocused();
   });
 
-  test('every exact form has a visible name and accessible meaning and examples in both themes', async ({
+  test('every exact form has a named checkbox and strength meter in both themes', async ({
     page,
   }) => {
     test.setTimeout(120_000);
     await page.goto('/');
-    await page.getByRole('button', { name: 'Choose forms', exact: true }).click();
-    for (const heading of await page.locator('#practice-form-chooser h3 button').all()) {
-      if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
-    }
-    const forms = page.locator('#practice-form-chooser').getByRole('checkbox');
+    const panel = page.getByRole('complementary', { name: 'Form strength' });
+    const forms = panel.getByRole('checkbox');
     await expect(forms).toHaveCount(126);
+    const names = new Set();
+    for (const form of await forms.all()) {
+      const labelId = await form.getAttribute('aria-labelledby');
+      const visibleName = await page.locator(`[id="${labelId}"]`).innerText();
+      await expect(form).toHaveAccessibleName(visibleName);
+      await expect(panel.getByRole('meter', { name: visibleName, exact: true })).toHaveAttribute(
+        'aria-valuemin',
+        '0',
+      );
+      names.add(visibleName);
+    }
+    expect(names.size).toBe(126);
     for (const dark of [false, true]) {
       await page.evaluate((enabled) => document.body.classList.toggle('theme-dark', enabled), dark);
-      for (const form of await forms.all()) {
-        const labelId = await form.getAttribute('aria-labelledby');
-        const visibleName = await page.locator(`[id="${labelId}"]`).innerText();
-        await expect(form).toHaveAccessibleName(visibleName);
-        await expect(form).toHaveAccessibleDescription(/→/);
-      }
       await expectNoSeriousViolations(
         page,
         `exact forms / ${dark ? 'dark' : 'light'}`,
-        '#practice-form-chooser',
+        'aside[aria-label="Form strength"]',
       );
     }
   });

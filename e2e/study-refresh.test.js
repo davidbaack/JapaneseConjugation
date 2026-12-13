@@ -16,7 +16,7 @@ async function waitForStableStoredCurrent(page) {
 }
 
 async function waitForPracticeCard(page) {
-  await expect(page.getByLabel('Practice selection')).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Form strength' })).toBeVisible();
   await expect(page.getByPlaceholder('Type romaji or kana...')).toBeVisible();
 }
 

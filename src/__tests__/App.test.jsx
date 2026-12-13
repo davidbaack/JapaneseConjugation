@@ -36,16 +36,14 @@ async function renderApp() {
 }
 
 describe('App shell', () => {
-  it('opens directly into Practice with a compact exact-form summary', async () => {
+  it('opens directly into Practice with the searchable form list', async () => {
     await renderApp();
     expect(screen.getByRole('tab', { name: 'Practice' }).getAttribute('aria-selected')).toBe(
       'true',
     );
-    expect(screen.getByRole('heading', { name: 'Practicing 8 forms' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Choose forms' }).getAttribute('aria-expanded')).toBe(
-      'false',
-    );
-    expect(screen.queryByRole('searchbox', { name: 'Find a form' })).toBeNull();
+    expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(8);
+    expect(screen.queryByRole('button', { name: 'Choose forms' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Find a form' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Practice categories' })).toBeNull();
     expect(screen.queryByRole('radiogroup', { name: 'Time' })).toBeNull();
     expect(screen.queryByText(/Mixed practice/)).toBeNull();
@@ -54,34 +52,28 @@ describe('App shell', () => {
 
   it('adds one exact form without selecting its negative or ongoing siblings', async () => {
     await renderApp();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose forms' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find a form' }), {
       target: { value: 'potential' },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Potential · plain', exact: true }));
-    expect(await screen.findByText('Potential · plain added to Practice.')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Practicing 9 forms' })).toBeTruthy();
-    expect(
-      screen.getByRole('checkbox', { name: 'Potential · negative · plain', exact: true }).checked,
-    ).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Potential', exact: true }));
+    expect(await screen.findByText('Potential added to Practice.')).toBeTruthy();
+    expect(screen.getByText('9 selected', { exact: true })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Potential Negative', exact: true }).checked).toBe(
+      false,
+    );
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find a form' }), {
       target: { value: 'progressive' },
     });
-    expect(screen.getByRole('checkbox', { name: 'Progressive · plain', exact: true }).checked).toBe(
-      false,
-    );
+    expect(screen.getByRole('checkbox', { name: 'Progressive', exact: true }).checked).toBe(false);
   });
 
-  it('browses examples without changing selection and closes the chooser', async () => {
+  it('finds a form by Japanese example without changing selection', async () => {
     await renderApp();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose forms' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Potential', exact: true }));
-    expect(screen.getByText('食べる → 食べられる')).toBeTruthy();
-    expect(screen.getByText('書く → 書ける')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Practicing 8 forms' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close form chooser' }));
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose forms' }));
+    const search = screen.getByRole('searchbox', { name: 'Find a form' });
+    fireEvent.change(search, { target: { value: '書ける' } });
+    expect(screen.getByRole('checkbox', { name: 'Potential', exact: true }).checked).toBe(false);
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(8);
   });
 
   it('shows lifetime and trend-oriented Stats without review scheduling', async () => {

@@ -52,7 +52,8 @@ for (const answerMode of ['input', 'choice']) {
       },
     );
     await page.reload();
-    await expect(page.getByTestId('practice-form-summary')).toContainText('Causative · plain');
+    const formList = page.getByRole('complementary', { name: 'Form strength' });
+    await expect(formList.getByRole('checkbox', { name: 'Causative', exact: true })).toBeChecked();
     await page.getByRole('tab', { name: 'Tools', exact: true }).click();
     await page.getByRole('tab', { name: /^Check/ }).click();
     await page.getByLabel('Conjugated form', { exact: true }).fill('yomunai');
@@ -66,9 +67,10 @@ for (const answerMode of ['input', 'choice']) {
       .poll(() => activeCard(page))
       .toMatchObject({ dict: '読む', type: 'plain-negative' });
     await expect.poll(() => savedTypes(page)).toEqual(['plain-negative']);
+    await expect(formList.getByRole('checkbox', { checked: true })).toHaveCount(1);
     await expect(
-      page.getByRole('heading', { name: 'Practicing 1 form', exact: true }),
-    ).toBeVisible();
+      formList.getByRole('checkbox', { name: 'Plain Negative', exact: true }),
+    ).toBeChecked();
     if (answerMode === 'input') {
       await page.getByRole('textbox', { name: 'Answer', exact: true }).fill('yomanai');
     } else {

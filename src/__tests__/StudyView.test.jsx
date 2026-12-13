@@ -301,8 +301,8 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     expect(await waitForPracticeCard()).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Practice selection' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Choose forms' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Find a form' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose forms' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Practice categories' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Practice quick filters' })).toBeNull();
     expect(screen.queryByText('Change', { exact: true })).toBeNull();
@@ -313,7 +313,10 @@ describe('StudyView continuous Practice startup', () => {
     ).toBeTruthy();
     expect(screen.getByText('Answer settings')).toBeTruthy();
     expect(
-      within(screen.getByRole('complementary', { name: 'Form strength' })).getAllByRole('meter'),
+      within(screen.getByRole('complementary', { name: 'Form strength' })).getAllByRole(
+        'checkbox',
+        { checked: true },
+      ),
     ).toHaveLength(app.state.enabledTypes.length);
   });
 
@@ -326,7 +329,7 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     expect(await waitForPracticeCard()).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Practice selection' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Form strength' })).toBeTruthy();
     expect(screen.queryByText('Practice run')).toBeNull();
   });
 
@@ -350,7 +353,7 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     const answerInput = await waitForPracticeCard();
-    const selector = screen.getByRole('region', { name: 'Practice selection' });
+    const selector = screen.getByRole('complementary', { name: 'Form strength' });
     expectElementBefore(selector, answerInput);
   });
 
@@ -1400,7 +1403,7 @@ describe('StudyView continuous Practice startup', () => {
       if (!correct) fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
       const panel = within(screen.getByRole('complementary', { name: 'Form strength' }));
       await waitFor(() =>
-        expect(panel.getByRole('status').textContent).toContain(
+        expect(panel.getByRole('status', { name: 'Strength update' }).textContent).toContain(
           correct ? 'increased' : 'decreased',
         ),
       );

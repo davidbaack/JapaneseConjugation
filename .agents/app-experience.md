@@ -52,27 +52,18 @@ confirms the new direction, update this document in the same change.
 - Practice has no run, workout, daily-goal, completion, or temporary-focus
   framing. The learner chooses what they want to practice and answers
   continuously.
-- Practice leads with the active exercise and a compact exact-form selection
-  summary above the card: Practicing N forms, up to three selected names, and
-  Choose forms. The chooser starts collapsed.
+- Practice leads with the active exercise and includes an always-visible
+  Form strength list beside it on desktop. On narrow screens, a short,
+  vertically scrollable list sits above the exercise.
 - Practice keeps the word, target form, and answer together without a generic
   beginner-help disclosure. Foundational definitions and examples live in Learn;
   Hint and Guide provide help with the current exercise.
-- The expanded chooser has one checkbox per exact form. Each choice names its
-  variant (including past, negative, and plain/polite where applicable), gives a
-  short English meaning, and shows concrete Japanese conjugation examples.
-  A checkbox changes only that form, immediately. At least one form must remain
-  selected; removing the final form explains how to choose a replacement first.
-- Expandable grammar headings organize the choices without selecting whole
-  families. Basic forms contains the eight basic verb forms; Te-form is separate.
-  Other headings use the distinct exact-form families shared with Learn.
-  Opening the chooser expands sections containing selected forms. Search matches
-  names, meanings, and Japanese examples across every section, reveals matching
-  forms, and never changes selection. Clearing search restores prior expansion.
-- The chooser uses wrapping text and one column on narrow screens, without
-  horizontal scrolling. Category toggles, fraction badges, the category dropdown,
-  and global Time/Polarity/Style controls are absent. Checked forms are exactly
-  the active Practice forms; selection merges combine active exact forms only.
+- The list opens to all exact forms with one checkbox per form. A checkbox changes
+  only that form, immediately. At least one form must remain selected; removing
+  the final form explains how to choose a replacement first.
+- Search matches form names, meanings, and Japanese examples. Searching and
+  clearing search leave the selection alone. Checked forms are exactly the saved
+  Practice forms; selection merges combine active exact forms only.
 - Fresh learners start with the existing eight basic verb forms. Launches from
   Learn, Stats, and Tools still select their exact intended forms. Selection
   favors the weakest eligible exact forms before rotating words, so the number
@@ -91,10 +82,9 @@ confirms the new direction, update this document in the same change.
   review.
 - Practice selection persists through `state.practiceSelection`; `enabledTypes`
   is a derived compatibility input for the card-selection engine.
-- Practice shows Form strength for every selected exact form, beside
-  the exercise on desktop and in a short horizontal rail above it on narrow
-  screens. The current form is highlighted, meter order stays stable, and graded
-  answers show their strength change. Strength is a saved estimate out of 100,
+- Form strength is visible for every exact form. The current form is highlighted
+  separately from its checkbox. Meter order stays stable, and graded answers
+  show their strength change. Strength is a saved estimate out of 100,
   not accuracy or a completion target. New forms start at neutral 50; the first
   two answers remain labeled First attempt or Early estimate.
 - The active card may remove the current word from automatic Practice with an

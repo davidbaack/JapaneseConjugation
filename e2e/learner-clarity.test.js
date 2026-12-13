@@ -111,7 +111,11 @@ test('a waiting app update keeps Practice controls reachable at 320px', async ({
   await answerDock.scrollIntoViewIfNeeded();
   await expect(answerDock).toBeInViewport({ ratio: 1 });
   await expect(answer).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText('Plain Past', { exact: true }).first()).toBeInViewport({ ratio: 1 });
+  const target = page
+    .getByRole('region', { name: 'Practice exercise' })
+    .getByText('Plain Past', { exact: true })
+    .first();
+  await expect(target).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Check (Enter)', exact: true })).toBeInViewport({
     ratio: 1,
   });
