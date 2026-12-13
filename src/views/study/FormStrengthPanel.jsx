@@ -1,33 +1,5 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
-import {
-  PRACTICE_FORM_CHOICE_BY_ID,
-  PRACTICE_FORM_SECTIONS,
-} from '../../data/practiceFormChoices.js';
-import { surfaceFormFor, typePreviewValues } from '../../utils/conjugator.js';
-import { effectiveTypeIdsForPracticeSelection } from '../../utils/practiceSelection.js';
-
-const sectionNames = new Map(
-  PRACTICE_FORM_SECTIONS.flatMap(({ label, typeIds }) => typeIds.map((id) => [id, label])),
-);
-const searchTextByType = new Map();
-
-function searchText(typeId) {
-  if (!searchTextByType.has(typeId)) {
-    const form = PRACTICE_FORM_CHOICE_BY_ID.get(typeId);
-    const examples = typePreviewValues(typeId).flatMap(({ item, answer }) => [
-      item.dict,
-      surfaceFormFor(item, typeId),
-      answer,
-    ]);
-    searchTextByType.set(
-      typeId,
-      [form.label, form.choiceLabel, form.meaning, form.sub, sectionNames.get(typeId), ...examples]
-        .join(' ')
-        .toLocaleLowerCase(),
-    );
-  }
-  return searchTextByType.get(typeId);
-}
+import React, { useId } from 'react';
+import { normalizePracticeSelection } from '../../utils/practiceSelection.js';
 
 function changeLabel(delta) {
   const amount = Math.abs(delta);
@@ -37,26 +9,15 @@ function changeLabel(delta) {
 function FormStrengthPanel({
   rows,
   selection,
-  currentTypeId,
-  onToggleType,
+  currentCategoryId,
+  onToggleCategory,
   onSkipToExercise,
   statusMessage = '',
   feedback = null,
 }) {
   const id = useId();
-  const listRef = useRef(null);
-  const [query, setQuery] = useState('');
-  const selected = useMemo(
-    () => new Set(effectiveTypeIdsForPracticeSelection(selection)),
-    [selection],
-  );
-  const visibleRows = useMemo(() => {
-    const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    return terms.length
-      ? rows.filter(({ typeId }) => terms.every((term) => searchText(typeId).includes(term)))
-      : rows;
-  }, [query, rows]);
-  const changed = feedback && rows.find((row) => row.typeId === feedback.typeId);
+  const selected = normalizePracticeSelection(selection).selectedCategoryIds;
+  const changed = feedback && rows.find((row) => row.categoryId === feedback.categoryId);
   const delta = feedback ? feedback.afterScore - feedback.beforeScore : 0;
   const announcement = changed
     ? `${changed.label} strength ${delta > 0 ? 'increased' : delta < 0 ? 'decreased' : 'is'} to ${Math.round(feedback.afterScore)} out of 100.`
@@ -70,23 +31,12 @@ function FormStrengthPanel({
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-xs font-semibold text-stone-800 dark:text-stone-100">Form strength</h2>
         <span className="text-[10px] tabular-nums text-stone-600 dark:text-stone-400">
-          {selected.size} selected
+          {selected.length} selected
         </span>
       </div>
       <p id={`${id}-help`} className="mt-1 text-[10px] text-stone-600 dark:text-stone-400">
-        New forms start at 50 out of 100. Selected forms with lower strength get more practice.
+        New forms start at 50. Categories with lower strength get more practice.
       </p>
-      <input
-        aria-label="Find a form"
-        type="search"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          listRef.current.scrollTop = 0;
-        }}
-        placeholder="Find a form"
-        className="mt-2 block min-h-9 w-full min-w-0 rounded-lg border border-stone-300 bg-white px-2.5 text-base text-stone-900 placeholder:text-stone-500 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-500 dark:border-stone-600 dark:bg-stone-950 dark:text-stone-100 dark:placeholder:text-stone-400 xl:text-xs"
-      />
       {onSkipToExercise ? (
         <button
           type="button"
@@ -97,22 +47,21 @@ function FormStrengthPanel({
         </button>
       ) : null}
       <div
-        ref={listRef}
         role="group"
-        aria-label="Practice forms"
+        aria-label="Practice categories"
         aria-describedby={`${id}-help`}
         className="mt-2 flex max-h-32 min-w-0 flex-col gap-1.5 overflow-y-auto rounded-lg p-0.5 [scrollbar-width:thin] xl:max-h-[65vh]"
       >
-        {visibleRows.map((row) => {
-          const active = row.typeId === currentTypeId;
-          const checked = selected.has(row.typeId);
-          const changedHere = feedback?.typeId === row.typeId;
-          const labelId = `${id}-${row.typeId}`;
+        {rows.map((row) => {
+          const active = row.categoryId === currentCategoryId;
+          const checked = selected.includes(row.categoryId);
+          const changedHere = feedback?.categoryId === row.categoryId;
+          const labelId = `${id}-${row.categoryId}`;
           return (
             <label
-              key={row.typeId}
+              key={row.categoryId}
               aria-current={active ? 'true' : undefined}
-              data-form-type={row.typeId}
+              data-practice-category={row.categoryId}
               className={`flex shrink-0 cursor-pointer items-start gap-2.5 rounded-lg border px-2 py-1.5 focus-within:outline-2 focus-within:outline-inset focus-within:outline-indigo-500 ${
                 active
                   ? 'border-indigo-300 bg-indigo-50 dark:border-indigo-700 dark:bg-indigo-950/40'
@@ -123,7 +72,7 @@ function FormStrengthPanel({
                 type="checkbox"
                 checked={checked}
                 aria-labelledby={labelId}
-                onChange={() => onToggleType(row.typeId)}
+                onChange={() => onToggleCategory(row.categoryId)}
                 className="mt-0.5 size-4 shrink-0 accent-indigo-600 dark:accent-indigo-400"
               />
               <span className="min-w-0 flex-1">
@@ -178,11 +127,6 @@ function FormStrengthPanel({
             </label>
           );
         })}
-        {!visibleRows.length ? (
-          <p role="status" className="p-2 text-xs text-stone-600 dark:text-stone-400">
-            No forms found. Try another name, meaning, or Japanese example.
-          </p>
-        ) : null}
       </div>
       <p
         role="status"

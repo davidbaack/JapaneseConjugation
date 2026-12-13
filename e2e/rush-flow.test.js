@@ -36,13 +36,10 @@ test.describe('Rush mode', () => {
             state: {
               schemaVersion: 4,
               cards: {},
-              enabledTypes: ['plain-past'],
+              enabledTypes: ['potential'],
               practiceSelection: {
-                mixed: false,
-                selectedTopicIds: ['te-ta-sound-changes'],
-                selectedTypeIdsByTopic: {
-                  'te-ta-sound-changes': ['plain-past'],
-                },
+                version: 3,
+                selectedCategoryIds: ['potential'],
               },
             },
             customVerbs: [],
@@ -73,11 +70,11 @@ test.describe('Rush mode', () => {
     await page.getByRole('tab', { name: /^Rush/ }).click();
     await page.getByRole('button', { name: 'Start', exact: true }).click();
 
-    await page.getByPlaceholder('Type answer').fill('tabeta');
+    await page.getByPlaceholder('Type answer').fill('taberareru');
 
     await expect(page.getByText('Correct', { exact: true })).toBeVisible();
     await expect(
-      page.getByText('\u98df\u3079\u308b \u2192 \u305f\u3079\u305f', { exact: true }),
+      page.getByText('\u98df\u3079\u308b \u2192 \u305f\u3079\u3089\u308c\u308b', { exact: true }),
     ).toBeVisible();
     await expect
       .poll(async () =>
@@ -87,7 +84,7 @@ test.describe('Rush mode', () => {
           return {
             cards: Object.keys(state.cards || {}).length,
             verbStats: Object.keys(state.verbStats || {}).length,
-            rushAttempts: state.game?.byType?.['plain-past']?.attempted || 0,
+            rushAttempts: state.game?.byType?.['potential']?.attempted || 0,
           };
         }, STORAGE_KEY),
       )

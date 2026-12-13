@@ -48,7 +48,8 @@ import {
   mergePracticeStats,
   normalizePracticeStats,
 } from './practiceStats.js';
-import { buildFormStrengthRows } from './formStrength.js';
+import { buildCategoryStrengthRows, buildFormStrengthRows } from './formStrength.js';
+import { practiceCategoryForType } from '../data/practiceTaxonomy.js';
 import { reconcileDerivedProgressState } from './derivedProgress.js';
 import {
   isRecord,
@@ -1995,7 +1996,8 @@ export function selectNext(
   if (!pool.length) return null;
   const alternatives = pool.filter((p) => p.practiceKey !== lastCardId);
   const avail = alternatives.length ? alternatives : pool;
-  const formStrengths = new Map(buildFormStrengthRows(state).map((row) => [row.typeId, row]));
+  const formRows = buildFormStrengthRows(state);
+  const formStrengths = new Map(formRows.map((row) => [row.typeId, row]));
   const weakScore = practiceWeaknessScorer(state, now);
   options = { ...options, comparePriority: comparePracticePriority(options.wordLists) };
   const retryIds = new Set(state.retryQueue || []);
@@ -2021,6 +2023,20 @@ export function selectNext(
   const freshLimit = options.bonusMode ? bonusFreshCardLimit() : freshCardLimit();
   const canIntroduceFresh = newCardsIntroducedToday(state) < freshLimit;
   const fresh = canIntroduceFresh ? availableFresh : [];
+  const categoryScores = options.preferWeakestCategory
+    ? new Map(buildCategoryStrengthRows(formRows).map((row) => [row.categoryId, row.score]))
+    : null;
+  const categoryScore = (item) =>
+    categoryScores?.get(practiceCategoryForType(item.formType)?.id) ?? 50;
+  const weakestCategoryScore = categoryScores
+    ? [...reviewed, ...fresh].reduce(
+        (lowest, item) =>
+          retryIds.has(item.practiceKey) ? lowest : Math.min(lowest, categoryScore(item)),
+        Infinity,
+      )
+    : Infinity;
+  const inWeakestCategory = (items) =>
+    categoryScores ? items.filter((item) => categoryScore(item) === weakestCategoryScore) : items;
   const future = reviewed.filter((p) => {
     const c = state.cards[p.id];
     return c && c.nextReview > now;
@@ -2030,8 +2046,7 @@ export function selectNext(
     : [];
   const retryCandidateIds = new Set(retry.map((p) => p.practiceKey));
   const recentIds = new Set((options.recentCardIds || []).filter(Boolean));
-  // New forms enter at neutral strength. Preserve the short beginner ladder;
-  // afterwards every eligible exact form uses the same score as its meter.
+  // Preserve the short beginner ladder within the selected Practice category.
   const beginnerLadderActive =
     options.beginnerLadder && reviewedCardCount(state) < BEGINNER_LADDER_CARD_COUNT;
   const skill = [...reviewed, ...fresh].filter(
@@ -2097,17 +2112,29 @@ export function selectNext(
       withSelectionReason(pickRetryReview(varied(retry), state), 'retry') ||
       withSelectionReason(
         pickSkillReview(
-          weakestWords(preferVariety ? vary(readySkill) : readySkill),
+          weakestWords(
+            preferVariety ? vary(inWeakestCategory(readySkill)) : inWeakestCategory(readySkill),
+          ),
           state,
           options,
         ),
         'skill',
       ) ||
-      withSelectionReason(pickFreshReview(varied(fresh), options, openBeginnerStage), 'fresh') ||
-      withSelectionReason(pickFutureReview(varied(nearDue), state, options), 'varied') ||
+      withSelectionReason(
+        pickFreshReview(varied(inWeakestCategory(fresh)), options, openBeginnerStage),
+        'fresh',
+      ) ||
+      withSelectionReason(
+        pickFutureReview(varied(inWeakestCategory(nearDue)), state, options),
+        'varied',
+      ) ||
       withSelectionReason(
         pickSkillReview(
-          weakestWords(preferVariety ? varied([...nearDue, ...future, ...reviewed]) : reviewed),
+          weakestWords(
+            inWeakestCategory(
+              preferVariety ? varied([...nearDue, ...future, ...reviewed]) : reviewed,
+            ),
+          ),
           state,
           options,
         ),

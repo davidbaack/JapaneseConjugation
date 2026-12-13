@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { PRACTICE_CATEGORY_BY_ID } from '../src/data/practiceTaxonomy.js';
 import { DEFAULT_PREFS, STORAGE_KEY } from '../src/data/defaults.js';
 
 const storageModule = '../src/utils/storage.js';
@@ -81,7 +82,9 @@ test('Learn keeps beginner terms and readable lesson examples available from Pra
   await expect(lesson).toContainText('たべない');
   await lesson.scrollIntoViewIfNeeded();
   await expect(lesson).toBeInViewport();
-  await expect.poll(async () => (await savedState(page)).enabledTypes).toEqual(['plain-past']);
+  await expect
+    .poll(async () => (await savedState(page)).enabledTypes)
+    .toEqual(PRACTICE_CATEGORY_BY_ID.get('core-forms')?.typeIds);
   await expect.poll(async () => (await savedState(page)).practiceStats.lifetime.attempted).toBe(0);
 });
 
@@ -144,35 +147,24 @@ test('open Hint follows empty, partial, wrong and revised input without a new cl
 test('sentence review explains copied endings and marks only the blank', async ({ page }) => {
   await seedPractice(page);
   await page.getByRole('tab', { name: 'Tools', exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'Search for a word or conjugation form' })
-    .fill('genkisou');
+  await page.getByRole('textbox', { name: 'Search for a word or conjugation form' }).fill('優しく');
   await page.getByRole('button', { name: 'Practice this form', exact: true }).click();
   await page.getByRole('button', { name: 'Sentence off', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'Practice', exact: true });
-  await expect(panel).toContainText(/この子は|No reviewed sentence/);
-  if (await page.getByText(/No reviewed sentence for this word/).isVisible()) {
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  }
   const input = page.getByRole('textbox', { name: 'Fill only the blank', exact: true });
   await expect(input).toBeVisible();
-  await input.fill('genkisouda');
+  await input.fill('yasashikuhanasu');
   await page.getByRole('button', { name: 'Check (Enter)', exact: true }).click();
   const review = page.getByRole('region', { name: 'Sentence blank review' });
-  await expect(review).toContainText('The sentence already includes だ; enter 元気そう here.');
-  await expect(review.locator('mark').last()).toHaveText('元気そう');
-  await expect(review.locator('mark').last().locator('rt')).toHaveAttribute(
-    'data-reading',
-    'げんきそう',
-  );
+  await expect(review).toContainText('The sentence already includes はなす; enter 優しく here.');
+  await expect(review.locator('mark').last()).toHaveText('優しく');
   await expect(panel.getByText('Not quite.', { exact: true }).last()).toBeVisible();
-  await page.getByRole('button', { name: 'Next card', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+  await page.getByRole('button', { name: 'Practice this form', exact: true }).click();
   await expect(input).toBeVisible();
-  await input.fill('genkisou');
+  await input.fill('yasashiku');
   await expect(panel.getByText('Correct.', { exact: true }).last()).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Sentence blank review' })).not.toContainText(
-    'The sentence already includes',
-  );
+  await expect(review).not.toContainText('The sentence already includes');
 });
 
 test('Lookup returns from Practice to the same exact interpretation', async ({ page }) => {
@@ -195,13 +187,13 @@ test('Lookup returns from Practice to the same exact interpretation', async ({ p
 test('incompatible word launch previews a replacement and can retain the old selection', async ({
   page,
 }) => {
-  const types = ['humble', 'humble-polite'];
+  const types = PRACTICE_CATEGORY_BY_ID.get('passive-causative')?.typeIds ?? [];
   await seedPractice(page, { types, word: SURU });
   await openGenkiWord(page);
   await expect(
     page.getByRole('heading', { name: 'Choose compatible forms for 元気' }),
   ).toBeVisible();
-  await expect(page.getByText(/Your selected forms.*Humble/)).toBeVisible();
+  await expect(page.getByText(/Your selected forms.*Passive/)).toBeVisible();
   await expect.poll(async () => (await savedState(page)).enabledTypes).toEqual(types);
   await page.getByRole('button', { name: 'Keep selected forms; choose another word' }).click();
   await expect(page.locator('#practice-answer')).toBeVisible();
@@ -212,8 +204,8 @@ test('incompatible word launch previews a replacement and can retain the old sel
     )
     .not.toBe('元気');
   await openGenkiWord(page);
-  await expect(page.getByText(/will replace your selection with these 8 forms/)).toBeVisible();
-  await page.getByRole('button', { name: 'Practice Adjective Core Forms', exact: true }).click();
+  await expect(page.getByText(/will replace your selection with these 10 forms/)).toBeVisible();
+  await page.getByRole('button', { name: 'Practice Adjectives', exact: true }).click();
   await expect(page.locator('#practice-answer')).toBeVisible();
   await expect
     .poll(() =>

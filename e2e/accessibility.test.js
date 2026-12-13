@@ -69,28 +69,24 @@ test.describe('Serious and critical accessibility checks', () => {
     page,
   }) => {
     await page.goto('/');
-    const search = page.getByRole('searchbox', { name: 'Find a form' });
-    await search.fill('potential');
     const form = page.getByRole('checkbox', { name: 'Potential', exact: true });
     await form.focus();
     await page.keyboard.press('Space');
     await expect(form).toBeChecked();
-    await expect(page.getByText('9 selected', { exact: true })).toBeVisible();
-    await search.focus();
-    await page.keyboard.press('Tab');
+    await expect(page.getByText('2 selected', { exact: true })).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Verb basics' }).focus();
+    await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('button', { name: 'Skip to exercise' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('region', { name: 'Practice exercise' })).toBeFocused();
   });
 
-  test('every exact form has a named checkbox and strength meter in both themes', async ({
-    page,
-  }) => {
+  test('each category has a named checkbox and strength meter in both themes', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/');
     const panel = page.getByRole('complementary', { name: 'Form strength' });
     const forms = panel.getByRole('checkbox');
-    await expect(forms).toHaveCount(126);
+    await expect(forms).toHaveCount(9);
     const names = new Set();
     for (const form of await forms.all()) {
       const labelId = await form.getAttribute('aria-labelledby');
@@ -102,12 +98,12 @@ test.describe('Serious and critical accessibility checks', () => {
       );
       names.add(visibleName);
     }
-    expect(names.size).toBe(126);
+    expect(names.size).toBe(9);
     for (const dark of [false, true]) {
       await page.evaluate((enabled) => document.body.classList.toggle('theme-dark', enabled), dark);
       await expectNoSeriousViolations(
         page,
-        `exact forms / ${dark ? 'dark' : 'light'}`,
+        `Practice categories / ${dark ? 'dark' : 'light'}`,
         'aside[aria-label="Form strength"]',
       );
     }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { IconVolume, IconChat, IconFlame } from '../components/Icons.jsx';
 import { ALL_CARD_TYPES, FORM_GROUPS } from '../data/conjugationTypes.js';
-import { PRACTICE_FORM_CHOICE_BY_ID } from '../data/practiceFormChoices.js';
+import { PRACTICE_CATEGORY_BY_ID, practiceCategoryForType } from '../data/practiceTaxonomy.js';
 import {
   getSpeechRecognitionConstructor,
   playPronunciation,
@@ -94,11 +94,11 @@ import {
 import { StudyFocusBar } from './study/StudyFocusBar.jsx';
 import { AnswerInputPanel, PracticeAnswerTip } from './study/AnswerInputPanel.jsx';
 import FormStrengthPanel from './study/FormStrengthPanel.jsx';
-import { buildFormStrengthRows } from '../utils/formStrength.js';
+import { buildCategoryStrengthRows, buildFormStrengthRows } from '../utils/formStrength.js';
 import {
-  effectiveTypeIdsForPracticeSelection,
+  normalizePracticeSelection,
   practiceSelectionForTypeIds,
-  togglePracticeTypeSelection,
+  togglePracticeCategorySelection,
   updateStatePracticeSelection,
 } from '../utils/practiceSelection.js';
 import { contextualStatsForType, recordPracticeAnswer } from '../utils/practiceStats.js';
@@ -709,7 +709,10 @@ export default function StudyView({ mode = 'practice' }) {
   const sourceTypeForReading = current?.sourceType || 'plain-past';
   const { cards, weakness } = state;
   const formStrengthRows = useMemo(
-    () => (transformationMode ? [] : buildFormStrengthRows({ cards, weakness })),
+    () =>
+      transformationMode
+        ? []
+        : buildCategoryStrengthRows(buildFormStrengthRows({ cards, weakness })),
     [cards, weakness, transformationMode],
   );
   const sourceForm = current
@@ -758,8 +761,9 @@ export default function StudyView({ mode = 'practice' }) {
       bonusMode,
       wordLists,
       beginnerLadder: !specialLaunchActive,
+      preferWeakestCategory: !transformationMode && !activeMinimalPairSet,
     }),
-    [bonusMode, wordLists, specialLaunchActive],
+    [activeMinimalPairSet, bonusMode, wordLists, specialLaunchActive, transformationMode],
   );
   const loadSentenceEntry = useCallback((word, type) => {
     const key = sentenceEntryKey(word, type);
@@ -1287,15 +1291,15 @@ export default function StudyView({ mode = 'practice' }) {
     };
   }, []);
 
-  const togglePracticeSelectionType = useCallback(
-    (typeId) => {
-      const type = PRACTICE_FORM_CHOICE_BY_ID.get(typeId);
-      if (!type) return;
-      const selectedTypes = effectiveTypeIdsForPracticeSelection(state.practiceSelection);
-      const wasSelected = selectedTypes.includes(typeId);
-      if (wasSelected && selectedTypes.length === 1) {
+  const togglePracticeCategory = useCallback(
+    (categoryId) => {
+      const category = PRACTICE_CATEGORY_BY_ID.get(categoryId);
+      if (!category) return;
+      const selected = normalizePracticeSelection(state.practiceSelection).selectedCategoryIds;
+      const wasSelected = selected.includes(categoryId);
+      if (wasSelected && selected.length === 1) {
         setSelectionStatus(
-          'Keep at least one form selected. Choose another form before removing this one.',
+          'Keep at least one category selected. Choose another category before removing this one.',
         );
         return;
       }
@@ -1303,10 +1307,12 @@ export default function StudyView({ mode = 'practice' }) {
       setState((prev) =>
         updateStatePracticeSelection(
           prev,
-          togglePracticeTypeSelection(prev.practiceSelection, typeId),
+          togglePracticeCategorySelection(prev.practiceSelection, categoryId),
         ),
       );
-      setSelectionStatus(`${type.label} ${wasSelected ? 'removed from' : 'added to'} Practice.`);
+      setSelectionStatus(
+        `${category.label} ${wasSelected ? 'removed from' : 'added to'} Practice.`,
+      );
     },
     [setState, state.practiceSelection],
   );
@@ -1331,8 +1337,10 @@ export default function StudyView({ mode = 'practice' }) {
     <FormStrengthPanel
       rows={formStrengthRows}
       selection={state.practiceSelection}
-      currentTypeId={reverseDrill ? sourceTypeForReading : current?.type}
-      onToggleType={togglePracticeSelectionType}
+      currentCategoryId={
+        practiceCategoryForType(reverseDrill ? sourceTypeForReading : current?.type)?.id
+      }
+      onToggleCategory={togglePracticeCategory}
       onSkipToExercise={current ? focusExercise : undefined}
       statusMessage={selectionStatus}
       feedback={current && phase === 'reviewing' ? reviewRecord?.formStrengthChange : null}
@@ -1347,15 +1355,14 @@ export default function StudyView({ mode = 'practice' }) {
       !wordSweep &&
       !transformationMode &&
       !practiceTypesForItem(focusedWord, enabledTypes, practicePrefs).length;
-    const recoveryGroup = FORM_GROUPS.find(
-      (group) =>
-        group.id === (focusedWord && isAdjective(focusedWord) ? 'adjective-core' : 'basic-tenses'),
+    const recoveryGroup = PRACTICE_CATEGORY_BY_ID.get(
+      focusedWord && isAdjective(focusedWord) ? 'adjectives' : 'core-forms',
     );
     const recoveryTypes = incompatibleWord
       ? wordSweepTypeIdsFor(
           state,
           focusedWord,
-          reviewTypeIdsForState(state, recoveryGroup?.typeIds || []),
+          reviewTypeIdsForState(state, recoveryGroup.typeIds),
           practicePrefs,
         )
       : [];
@@ -1745,9 +1752,14 @@ export default function StudyView({ mode = 'practice' }) {
     mistakeDiagnosis = null,
   }) {
     if (!current) return null;
-    const strengthBefore = formStrengthRows.find((row) => row.typeId === practicedType);
+    const categoryId = practiceCategoryForType(practicedType)?.id;
+    const strengthBefore = formStrengthRows.find((row) => row.categoryId === categoryId);
     const strengthAfter =
-      strengthBefore && gradedState ? buildFormStrengthRows(gradedState, [practicedType])[0] : null;
+      strengthBefore && gradedState
+        ? buildCategoryStrengthRows(buildFormStrengthRows(gradedState)).find(
+            (row) => row.categoryId === categoryId,
+          )
+        : null;
     const explanationSnapshot = transformationReviewExplanation({
       item: current.verb,
       type: practicedType,
@@ -1765,7 +1777,7 @@ export default function StudyView({ mode = 'practice' }) {
       practicedType,
       formStrengthChange: strengthAfter
         ? {
-            typeId: practicedType,
+            categoryId,
             beforeScore: strengthBefore.score,
             afterScore: strengthAfter.score,
           }

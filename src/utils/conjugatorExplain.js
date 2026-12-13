@@ -1476,6 +1476,10 @@ export function explainItem(item, type) {
     'request-kudasai': 'Use the te-form, then add ください.',
     'negative-request': 'Use the negative te-form, then add ください.',
     'negative-te-connective': 'Make the plain negative form, then replace ない with なくて.',
+    'connecting-tari':
+      'Make the plain past form, then add り. Use たり to list examples of activities.',
+    'connecting-nagara':
+      'Remove ます from the polite form, then add ながら to show two actions happening together.',
     'negative-zu': 'Use the ない stem, then add ず. Irregulars: する → せず; 来る → こず.',
     'negative-zuni':
       'Use ず + に for formal or written "without doing." Irregulars: する → せずに; 来る → こずに.',

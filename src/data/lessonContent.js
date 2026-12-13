@@ -523,6 +523,33 @@ export const LESSON_SECTIONS = [
       },
     ],
   }),
+  lessonFromGroup('activity-connectors', {
+    title: 'Connecting actions with たり and ながら',
+    kana: 'たり・ながら',
+    summary:
+      'Use たり to list examples of activities and ながら to describe two actions happening together.',
+    build:
+      'Add り to the plain past form for たり. Remove ます from the polite form and add ながら.',
+    variants: 'A plain past form ending in だ gives だり, as in 読んだり.',
+    watch:
+      'A list of activities with たり usually ends with する. With ながら, the main action comes last.',
+    examples: [
+      ['読む', '読んだり', 'plain past + り'],
+      ['書く', '書きながら', 'stem before ます + ながら'],
+    ],
+    contextExamples: [
+      {
+        situation: 'Giving examples of activities',
+        japanese: '休みの日は本を読んだり映画を見たりします。',
+        english: 'On my days off, I do things like read books and watch movies.',
+      },
+      {
+        situation: 'Doing two things at once',
+        japanese: '音楽を聞きながら勉強します。',
+        english: 'I study while listening to music.',
+      },
+    ],
+  }),
   lessonFromGroup('negative-connectors', {
     title: 'Negative Connectors',
     kana: 'ないで・なくて・ずに',
@@ -655,6 +682,7 @@ export const LESSON_TRACKS = [
       'potential',
       'conditional',
       'progressive',
+      'activity-connectors',
       'commands',
       'requests',
       'permission',

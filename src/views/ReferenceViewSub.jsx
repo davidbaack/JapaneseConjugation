@@ -12,6 +12,7 @@ import { ConjugationBreakdown } from '../components/ConjugationBreakdown.jsx';
 import { kanaToRomaji } from '../utils/romaji.js';
 import { playPronunciation } from '../utils/speech.js';
 import { isAdjective } from '../utils/conjugator.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
 import { GROUP_NAMES } from '../utils/conjugatorExplain.js';
 import { normalizeReferenceState } from '../utils/storage.js';
 import { formDisplay, promptDisplay } from '../utils/display.js';
@@ -281,7 +282,7 @@ export default function ReferenceViewSub({
       returnTo: 'reference',
       lookupReturn: {
         query,
-        wordKey: wordKeyLocal(word),
+        wordKey: word ? wordKeyLocal(word) : '',
         matchKey: lookupMatchKey(activeLookupMatch),
       },
     });
@@ -348,7 +349,10 @@ export default function ReferenceViewSub({
 
   function applyReferencePracticeTarget(target, sourceWord = selected) {
     if (!target || !setPracticePrefs) return;
-    const typeIds = target.typeIds?.length ? target.typeIds : [target.typeId].filter(Boolean);
+    const typeIds = regularPracticeTypeIds(
+      target.typeIds?.length ? target.typeIds : [target.typeId],
+    );
+    if (!typeIds.length) return;
     setPracticePrefs(referencePracticePrefsForTarget(practicePrefs, target));
     setState((prev) => {
       const remembered = sourceWord
@@ -366,6 +370,10 @@ export default function ReferenceViewSub({
 
   function practiceReferenceForm(word, type) {
     if (!word || !type) return;
+    if (!practiceCategoryForType(type.id) && practiceWord) {
+      launchReferencePractice(word, type.id, { launchMode: 'drill' });
+      return;
+    }
     const target = referenceRuleTarget(word, type);
     applyReferencePracticeTarget(target, word);
     setFavoriteMsg(`Drilling ${target?.label || type.label}.`);
@@ -386,6 +394,10 @@ export default function ReferenceViewSub({
 
   function compareReferenceRow(row) {
     if (!selected || !row) return;
+    if (!practiceCategoryForType(row.type.id)) {
+      practiceReferenceForm(selected, row.type);
+      return;
+    }
     const target = compareReferenceRuleTarget(selected, row.type);
     applyReferencePracticeTarget(target);
     setFavoriteMsg(`Comparing ${target?.typeIds?.length || 1} nearby forms.`);
@@ -415,10 +427,15 @@ export default function ReferenceViewSub({
   function drillWeakReferenceRules() {
     const target = weakReferencePracticeTarget(reference);
     if (!target) return;
+    const typeIds = regularPracticeTypeIds(target.typeIds);
+    if (!typeIds.length && practiceWord) {
+      launchReferencePractice(null, target.typeIds[0], { launchMode: 'weak' });
+      return;
+    }
     applyReferencePracticeTarget(target);
     setFavoriteMsg(`Drilling ${target.label}.`);
     const seedType = selected
-      ? target.typeIds.find((id) =>
+      ? typeIds.find((id) =>
           isAdjective(selected) ? id.startsWith('adj-') : !id.startsWith('adj-'),
         )
       : null;
@@ -435,6 +452,7 @@ export default function ReferenceViewSub({
   function renderReferenceRowActions(row, mobile = false) {
     const target = selected ? referenceRuleTarget(selected, row.type) : null;
     const added = referenceHasWeakRule(reference, target);
+    const isRegularForm = !!practiceCategoryForType(row.type.id);
     const buttonBase = mobile
       ? 'flex-1 min-w-[7rem] px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition'
       : 'h-8 w-8 rounded-lg border inline-flex items-center justify-center transition';
@@ -449,25 +467,27 @@ export default function ReferenceViewSub({
             drillReferenceRow(row);
           }}
           className={`${buttonBase} bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 text-white dark:text-stone-900 border-stone-800 dark:border-stone-200`}
-          title={`Drill ${row.type.label}`}
-          aria-label={`Drill ${row.type.label}`}
+          title={`${isRegularForm ? 'Drill' : 'Guide'} ${row.type.label}`}
+          aria-label={`${isRegularForm ? 'Drill' : 'Guide'} ${row.type.label}`}
         >
           <IconRefresh className="w-3.5 h-3.5" />
-          <span className={mobile ? '' : 'sr-only'}>Drill</span>
+          <span className={mobile ? '' : 'sr-only'}>{isRegularForm ? 'Drill' : 'Guide'}</span>
         </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            compareReferenceRow(row);
-          }}
-          className={`${buttonBase} ${quiet}`}
-          title={`Compare ${row.type.label}`}
-          aria-label={`Compare ${row.type.label}`}
-        >
-          <IconList className="w-3.5 h-3.5" />
-          <span className={mobile ? '' : 'sr-only'}>Compare</span>
-        </button>
+        {isRegularForm && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              compareReferenceRow(row);
+            }}
+            className={`${buttonBase} ${quiet}`}
+            title={`Compare ${row.type.label}`}
+            aria-label={`Compare ${row.type.label}`}
+          >
+            <IconList className="w-3.5 h-3.5" />
+            <span className={mobile ? '' : 'sr-only'}>Compare</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -1025,7 +1045,9 @@ export default function ReferenceViewSub({
                     className="px-3 py-2 bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 disabled:opacity-40 text-white dark:text-stone-900 rounded-lg text-sm inline-flex items-center gap-1.5 transition"
                   >
                     <IconRefresh className="w-4 h-4" />
-                    Practice this form
+                    {practiceCategoryForType(activeLookupMatch.type.id)
+                      ? 'Practice this form'
+                      : 'Guide this form'}
                   </button>
                   <button
                     type="button"

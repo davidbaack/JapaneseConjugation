@@ -21,7 +21,7 @@ const VIEW_ANCHORS = {
 async function gotoFreshApp(page) {
   await page.goto('/');
   // Background service-worker traffic can outlast the usable app in Firefox.
-  await expect(page.getByRole('searchbox', { name: 'Find a form' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Form strength' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
   await page.evaluate(async () => {
     const registrations = navigator.serviceWorker
@@ -32,7 +32,7 @@ async function gotoFreshApp(page) {
     await Promise.all(keys.map((key) => window.caches.delete(key)));
   });
   await page.goto('/');
-  await expect(page.getByRole('searchbox', { name: 'Find a form' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Form strength' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
 }
 
@@ -60,7 +60,7 @@ test.describe('Tab navigation', () => {
     await expect(practiceTab).toHaveClass(/font-semibold/);
     const answer = page.getByPlaceholder('Type romaji or kana...');
     await expect(answer).toBeVisible();
-    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(8);
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Choose forms', exact: true })).toHaveCount(0);
     await expect(page.getByText('Change', { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Mixed practice/)).toHaveCount(0);
@@ -86,8 +86,10 @@ test.describe('Tab navigation', () => {
     }));
     expect(pageWidth.scrollWidth).toBe(pageWidth.clientWidth);
 
-    await expect(page.getByRole('checkbox', { name: 'Plain Past', exact: true })).toBeVisible();
-    await expect(page.getByRole('checkbox', { name: 'Polite Past', exact: true })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Verb basics', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('checkbox', { name: 'Te-form & requests', exact: true }),
+    ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
     for (const height of [720, 400]) {
@@ -106,7 +108,7 @@ test.describe('Tab navigation', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await gotoFreshApp(page);
     const list = page.getByRole('complementary', { name: 'Form strength' });
-    await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(8);
+    await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(1);
     await expect(page.getByRole('heading', { name: /Practicing \d+ forms?/ })).toHaveCount(0);
   });
 

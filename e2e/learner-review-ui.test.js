@@ -70,12 +70,12 @@ for (const viewport of [
       { selectionOrigin: 'new', label: 'New' },
       { selectionOrigin: 'review', label: 'Review' },
       {
-        selectionReason: 'Strengthening Humble forms with a longer Practice source explanation',
-        label: 'Strengthening Humble forms with a longer Practice source explanation',
+        selectionReason: 'Strengthening connecting forms with a longer Practice source explanation',
+        label: 'Strengthening connecting forms with a longer Practice source explanation',
       },
     ]) {
       await seedPractice(page, {
-        types: ['humble', 'humble-polite'],
+        types: ['connecting-nagara'],
         word: SURU,
         prefs: { sentenceMode: true },
         ...source,
@@ -95,7 +95,7 @@ for (const viewport of [
   });
 }
 
-test('Humble lesson exact forms stay visible through resize without changing browsing or the card', async ({
+test('an omitted lesson form opens Guide and keeps the Practice categories checked', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -104,26 +104,18 @@ test('Humble lesson exact forms stay visible through resize without changing bro
   await page.getByRole('textbox', { name: 'Find a rule', exact: true }).fill('Humble');
   await page
     .locator('#lesson-panel-humble')
-    .getByRole('button', { name: 'Practice this', exact: true })
+    .getByRole('button', { name: 'Guide Humble', exact: true })
     .click();
-  const list = page.getByRole('complementary', { name: 'Form strength' });
-  await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(2);
-  const activeBefore = await page.evaluate(() =>
-    JSON.parse(sessionStorage.getItem('jp-study-current') || 'null'),
+  await expect(page.getByRole('tab', { name: 'Guide', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
   );
+  await expect(page.getByRole('button', { name: 'Exit focus', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
-  const search = list.getByRole('searchbox', { name: 'Find a form' });
-  await search.fill('humble');
-  await expect(list.getByRole('checkbox', { name: 'Humble', exact: true })).toBeChecked();
-  await expect(list.getByRole('checkbox', { name: 'Humble Polite', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: 'Auto next off', exact: true }).click();
-  await expect(search).toHaveValue('humble');
-  expect(
-    await page.evaluate(() => JSON.parse(sessionStorage.getItem('jp-study-current') || 'null')),
-  ).toMatchObject({
-    dict: activeBefore.dict,
-    type: activeBefore.type,
-  });
+  await page.getByRole('tab', { name: 'Practice', exact: true }).click();
+  const list = page.getByRole('complementary', { name: 'Form strength' });
+  await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(list.getByRole('checkbox', { name: 'Verb basics' })).toBeChecked();
 });
 
 test('Practice keeps the target above reachable mobile answer controls', async ({ page }) => {

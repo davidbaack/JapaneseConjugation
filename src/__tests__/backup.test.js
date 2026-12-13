@@ -45,6 +45,22 @@ describe('complete versioned backup', () => {
     });
     expect(restored.warnings).toEqual([]);
   });
+  it('starts an older exact-form backup at Verb basics and preserves its progress', () => {
+    const backup = buildBackup(makeLearnerSnapshot());
+    backup.state.enabledTypes = ['te-form'];
+    backup.state.practiceSelection = {
+      version: 2,
+      selectedCategoryIds: ['te-form'],
+      selectedTypeIdsByCategory: { 'te-form': ['te-form'] },
+      filters: { time: 'all', polarity: 'all', style: 'all' },
+    };
+    const restored = parseBackup(JSON.stringify(backup));
+    expect(restored.ok, restored.error).toBe(true);
+    expect(restored.data.state.practiceSelection).toEqual(defaultState().practiceSelection);
+    expect(restored.data.state.cards).toEqual(backup.state.cards);
+    expect(restored.data.state.practiceStats).toEqual(backup.state.practiceStats);
+    expect(restored.warnings[0]).toContain('Verb basics');
+  });
   it('re-exports an accepted partial session as a complete restorable current snapshot', () => {
     const source = makeLearnerSnapshot();
     // The normal-profile export had this accepted shape despite independent

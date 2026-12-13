@@ -49,6 +49,7 @@ import {
 } from '../utils/practiceSelection.js';
 import { PRACTICE_CATEGORIES } from '../data/practiceTaxonomy.js';
 
+const REGULAR_FORM_TYPE_IDS = PRACTICE_CATEGORIES.flatMap(({ typeIds }) => typeIds);
 const CORE_FORM_TYPE_IDS = PRACTICE_CATEGORIES.find(
   (category) => category.id === 'core-forms',
 ).typeIds;
@@ -490,7 +491,7 @@ describe('mergeState', () => {
     const allTypeIds = ALL_CARD_TYPES.map((t) => t.id);
     const practiceSelection = practiceSelectionForTypeIds(allTypeIds, defaultPracticeSelection());
     const state = mergeState({ schemaVersion: SRS_SCHEMA_VERSION, practiceSelection }, null);
-    expect(new Set(state.enabledTypes)).toEqual(new Set(allTypeIds));
+    expect(new Set(state.enabledTypes)).toEqual(new Set(REGULAR_FORM_TYPE_IDS));
     expect(state.enabledTypes).not.toContain('masu-stem');
   });
 
@@ -508,17 +509,25 @@ describe('mergeState', () => {
       null,
     );
 
-    expect(state.enabledTypes).toEqual(['plain-past', 'adj-plain-past']);
+    expect(state.enabledTypes).toEqual([
+      ...CORE_FORM_TYPE_IDS,
+      ...PRACTICE_CATEGORIES.find(({ id }) => id === 'adjectives').typeIds,
+    ]);
   });
 
-  it('hydrates a persisted topic selection and its exact-form refinements', () => {
+  it('hydrates the category selected by a topic launch', () => {
     const practiceSelection = practiceSelectionForTypeIds(
       ['conditional-tara', 'conditional-nara'],
       practiceSelectionForTopic('conditional'),
     );
     const state = mergeState({ schemaVersion: SRS_SCHEMA_VERSION, practiceSelection }, null);
-    expect(state.practiceSelection.selectedCategoryIds).toEqual(['conditions-guesses']);
-    expect(state.enabledTypes).toEqual(['conditional-tara', 'conditional-nara']);
+    expect(state.practiceSelection.selectedCategoryIds).toEqual(['conditionals']);
+    expect(state.enabledTypes).toEqual([
+      'conditional-tara',
+      'negative-conditional-tara',
+      'conditional-ba',
+      'negative-conditional-ba',
+    ]);
   });
 
   it('preserves saved cards from the current SRS schema', () => {
@@ -616,7 +625,7 @@ describe('mergeCloudState', () => {
         practiceSelection: practiceSelectionForTypeIds(allTypeIds),
       },
     );
-    expect(new Set(merged.enabledTypes)).toEqual(new Set(allTypeIds));
+    expect(new Set(merged.enabledTypes)).toEqual(new Set(REGULAR_FORM_TYPE_IDS));
   });
 
   it('merges reading source-form stats when choosing the newer SRS card', () => {
@@ -1402,6 +1411,22 @@ describe('word-form SRS selection', () => {
     expect(card.type).toBe('dictionary');
     expect(card.sourceType).toBe('plain-past');
     expect(card.selectionReason).toBe('Strengthening Plain Past');
+  });
+
+  it('uses the category meter before comparing individual forms in regular Practice', () => {
+    const state = defaultState();
+    for (const typeId of CORE_FORM_TYPE_IDS) {
+      state.cards[cardIdFor(TABERU, typeId)] =
+        typeId === 'plain-past' ? { correct: 0, incorrect: 100 } : { correct: 100, incorrect: 0 };
+    }
+    state.cards[cardIdFor(TABERU, 'te-form')] = { correct: 0, incorrect: 2 };
+    const types = ['plain-past', 'te-form'];
+    expect(selectNext(state, [TABERU], types, null).type).toBe('plain-past');
+    expect(
+      selectNext(state, [TABERU], types, null, DEFAULT_PREFS, null, {
+        preferWeakestCategory: true,
+      }).type,
+    ).toBe('te-form');
   });
 
   it('keeps reading practice available for one word with multiple source forms', () => {

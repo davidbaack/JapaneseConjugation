@@ -6,6 +6,7 @@ import StickyAction from '../components/StickyAction.jsx';
 import { playPronunciation } from '../utils/speech.js';
 import { identifyConjugation } from '../utils/checkIdentify.js';
 import { getTypeInfo, getWordMeta } from '../utils/conjugator.js';
+import { practiceCategoryForType } from '../data/practiceTaxonomy.js';
 import { explainItem, GROUP_NAMES } from '../utils/conjugatorExplain.js';
 import { formRows } from './ReferenceViewSub.jsx';
 import { formDisplay, englishForForm } from '../utils/display.js';
@@ -79,7 +80,7 @@ function WordExtras({ word, type, showForms, onToggleForms, onPracticeWord }) {
             onClick={() => onPracticeWord(word, type)}
             className="text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            Practice this form
+            {practiceCategoryForType(type) ? 'Practice this form' : 'Guide this form'}
           </button>
         )}
       </div>

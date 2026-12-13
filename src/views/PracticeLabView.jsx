@@ -4,6 +4,7 @@ import { IconList, IconRefresh, IconSpark } from '../components/Icons.jsx';
 import { useTablist } from '../components/useTablist.js';
 import { useApp } from '../state/AppStateContext.jsx';
 import { buildLabReviewRecommendations } from '../utils/reviewRecommendations.js';
+import { practiceCategoryForType } from '../data/practiceTaxonomy.js';
 import ClassificationView from './ClassificationView.jsx';
 import EndingsView from './EndingsView.jsx';
 import GamesView from './GamesView.jsx';
@@ -50,7 +51,7 @@ export default function PracticeLabView() {
       buildLabReviewRecommendations(state, allWords, practicePrefs, wordLists, {
         activeTool: active,
         builtInWords,
-      }),
+      }).filter((recommendation) => recommendation.typeIds.some(practiceCategoryForType)),
     [active, allWords, builtInWords, practicePrefs, state, wordLists],
   );
 

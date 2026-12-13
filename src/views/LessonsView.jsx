@@ -3,6 +3,7 @@ import { GodanRowChart } from '../components/GodanRowChart.jsx';
 import { IconBook, IconList, IconRefresh, IconSpark } from '../components/Icons.jsx';
 import { ScriptDisplayParts } from '../components/ScriptDisplay.jsx';
 import { getTypeInfo } from '../data/conjugationTypes.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
 import {
   FOUNDATION_CARDS,
   LESSON_SECTIONS,
@@ -38,15 +39,20 @@ function LessonExampleWord({ text, reading = '', meaning = '', furigana = null }
   );
 }
 
-function TypeChip({ id }) {
+function TypeChip({ id, onGuide }) {
   const type = getTypeInfo(id);
+  const guide = !practiceCategoryForType(id) && onGuide;
+  const Element = guide ? 'button' : 'span';
   return (
-    <span
-      title={type.hint}
+    <Element
+      {...(guide
+        ? { type: 'button', onClick: () => onGuide(id), 'aria-label': `Guide ${type.label}` }
+        : {})}
+      title={guide ? `Guide ${type.label}` : type.hint}
       className="inline-flex items-center rounded-md border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 px-2 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300"
     >
       {type.label}
-    </span>
+    </Element>
   );
 }
 
@@ -92,14 +98,16 @@ function PracticeCardReturnPanel({ focus, onGuide, onPractice, onDismiss }) {
             <IconSpark className="h-4 w-4" />
             Guide this form
           </button>
-          <button
-            type="button"
-            onClick={() => onPractice?.(focus)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
-          >
-            <IconRefresh className="h-4 w-4" />
-            Practice this form
-          </button>
+          {practiceCategoryForType(focus?.typeId) && (
+            <button
+              type="button"
+              onClick={() => onPractice?.(focus)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+            >
+              <IconRefresh className="h-4 w-4" />
+              Practice this form
+            </button>
+          )}
           <button
             type="button"
             onClick={onDismiss}
@@ -203,7 +211,9 @@ function TrackCard({ track, lessons, onLearnLesson, onPracticeLesson, onPractice
                       onClick={() => onPracticeLesson(lesson)}
                       className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${styles.primaryButton}`}
                     >
-                      Practice this lesson
+                      {regularPracticeTypeIds(lesson.typeIds).length
+                        ? 'Practice this lesson'
+                        : 'Guide this lesson'}
                     </button>
                   </div>
                 </div>
@@ -260,6 +270,7 @@ export default function LessonsView() {
     learnFocus,
     openGuideForRule,
     practicePrefs,
+    practiceWord,
     setTab,
     startReviewRecommendation,
   } = useApp();
@@ -335,7 +346,20 @@ export default function LessonsView() {
   }, [focusedLessonGroupId, openLessonIds, searchActive, filteredLessons]);
 
   function sendLessonRecommendation(lesson, options = {}) {
-    const recommendation = buildLessonReviewRecommendation(lesson, allWords, options);
+    const typeIds = regularPracticeTypeIds(lesson.typeIds);
+    if (!typeIds.length) {
+      openGuideForRule?.(null, lesson.typeIds[0], {
+        source: 'learn',
+        lessonGroupId: lesson.groupId,
+        lessonTitle: lesson.title,
+      });
+      return;
+    }
+    const recommendation = buildLessonReviewRecommendation(
+      { ...lesson, typeIds },
+      allWords,
+      options,
+    );
     if (!recommendation) return;
     clearLearnFocus?.();
     if (startReviewRecommendation?.(recommendation)) return;
@@ -367,6 +391,15 @@ export default function LessonsView() {
 
   function practiceFocusedRule(focus) {
     if (!focus) return;
+    if (!practiceCategoryForType(focus.typeId)) {
+      guideFocusedRule(focus);
+      return;
+    }
+    if (focus.word && practiceWord) {
+      practiceWord(focus.word, focus.typeId, { source: 'learn-return' });
+      clearLearnFocus?.();
+      return;
+    }
     const recommendation = buildRuleReviewRecommendation(focus, allWords, {
       suggestedCount: 8,
       wordLimit: 10,
@@ -730,8 +763,9 @@ export default function LessonsView() {
                             Learn this, then practice this
                           </div>
                           <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
-                            Read the rule below, then send these forms to Practice for active
-                            recall.
+                            {regularPracticeTypeIds(lesson.typeIds).length
+                              ? 'Read the rule below, then practice its category.'
+                              : 'Read the rule below, then try an exercise in Guide.'}
                           </p>
                         </div>
                         <button
@@ -740,7 +774,9 @@ export default function LessonsView() {
                           className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
                         >
                           <IconRefresh className="w-4 h-4" />
-                          Practice this
+                          {regularPracticeTypeIds(lesson.typeIds).length
+                            ? 'Practice this'
+                            : 'Guide this'}
                         </button>
                       </div>
                     </div>
@@ -863,7 +899,17 @@ export default function LessonsView() {
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {lesson.typeIds.map((id) => (
-                          <TypeChip key={id} id={id} />
+                          <TypeChip
+                            key={id}
+                            id={id}
+                            onGuide={(typeId) =>
+                              openGuideForRule?.(null, typeId, {
+                                source: 'learn',
+                                lessonGroupId: lesson.groupId,
+                                lessonTitle: lesson.title,
+                              })
+                            }
+                          />
                         ))}
                       </div>
                     </div>

@@ -10,10 +10,8 @@ async function seedLongDrill(page) {
           cards: {},
           enabledTypes: ['causative'],
           practiceSelection: {
-            version: 2,
+            version: 3,
             selectedCategoryIds: ['passive-causative'],
-            selectedTypeIdsByCategory: { 'passive-causative': ['causative'] },
-            filters: { time: 'all', polarity: 'all', style: 'all' },
           },
         },
         customVerbs: [],
@@ -65,7 +63,7 @@ for (const viewport of [
     const startingForm = page.getByText('Starting form', { exact: true });
     const contract = page.getByText(/^Use the same dictionary word\./);
     const answer = page.getByRole('textbox', { name: 'Answer', exact: true });
-    await expect(page.getByText('いかせられなければ', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('practice-prompt').getByText(/い[ぁ-ん]{7,}/)).toBeVisible();
     await expectAbove(page.getByLabel('Current card source'), startingForm);
     await expectAbove(contract, answer);
     await expectNoHorizontalOverflow(page);

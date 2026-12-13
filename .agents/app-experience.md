@@ -33,13 +33,12 @@ confirms the new direction, update this document in the same change.
   not add attempts. Ordinary tab activity merges automatically; a stale tab
   pauses after a restore, reset, or account replacement. Existing historical
   counts are preserved conservatively rather than inventing missing answers.
-- Learn teaches forms and verb/adjective groups from start to finish through
-  three collapsed tracks and one searchable lesson index. Practice topics and
-  Learn lessons use the same exact-form taxonomy. Semantically related lessons
-  may remain adjacent in a teaching track, but mechanically distinct forms such
-  as Volitional and Wanting, or Honorific and Humble, remain separate lessons.
-  A Learn practice action replaces the current Practice selection with the
-  lesson's forms; it does not create a bounded or temporary session.
+- Learn teaches forms and verb/adjective groups through three collapsed tracks
+  and one searchable lesson index. Lessons teach exact forms. Regular Practice
+  uses nine categories with representative forms from both elementary volumes
+  of GENKI and Minna no Nihongo. A Learn Practice action selects matching
+  categories. An explicit action for a supported form outside that pool opens
+  the exact form in Guide and keeps the current Practice selection.
 - Drills contains Ending Lab, group drills, and speed games.
 - Tools contains lookup, check, word management, saved lists, and custom words.
 - Settings is for durable display, audio, sync, backup, and reset preferences.
@@ -58,17 +57,20 @@ confirms the new direction, update this document in the same change.
 - Practice keeps the word, target form, and answer together without a generic
   beginner-help disclosure. Foundational definitions and examples live in Learn;
   Hint and Guide provide help with the current exercise.
-- The list opens to all exact forms with one checkbox per form. A checkbox changes
-  only that form, immediately. At least one form must remain selected; removing
-  the final form explains how to choose a replacement first.
-- Search matches form names, meanings, and Japanese examples. Searching and
-  clearing search leave the selection alone. Checked forms are exactly the saved
-  Practice forms; selection merges combine active exact forms only.
-- Fresh learners start with the existing eight basic verb forms. Launches from
-  Learn, Stats, and Tools still select their exact intended forms. Selection
-  favors the weakest eligible exact forms before rotating words, so the number
-  of words available for a stronger form cannot drown out a weaker one.
-- A manual exact-form change keeps the active card if it is still
+- Use one checkbox each for Verb basics, Te-form & requests, Potential,
+  Desire & volitional, Conditionals, Commands & prohibitions, Passive &
+  causative, Connecting forms (たり and ながら), and Adjectives. Each card
+  names and grades its exact form. Standalone copula, colloquial contractions,
+  and extra combinations such as polite past causative-passive are outside
+  regular Practice. Include all applicable verb classes and common exceptions.
+- Start with Verb basics (plain and polite nonpast, past, negative and past
+  negative). An upgrade from exact-form selection starts at Verb basics once
+  and keeps answer history. A checkbox immediately toggles its category. At
+  least one category stays checked.
+- An exact launch from Learn or Tools opens the intended regular Practice card
+  and selects its category. Supported forms outside the pool open in Guide.
+  Stats and other Practice recommendations use eligible forms.
+- A manual category change keeps the active card if it is still
   eligible. If the card becomes ineligible it is replaced immediately, the
   unfinished answer is cleared, and no skip, miss, retry, or progress event is
   recorded.
@@ -82,11 +84,12 @@ confirms the new direction, update this document in the same change.
   review.
 - Practice selection persists through `state.practiceSelection`; `enabledTypes`
   is a derived compatibility input for the card-selection engine.
-- Form strength is visible for every exact form. The current form is highlighted
+- Show one strength meter per category. Highlight the current card's category
   separately from its checkbox. Meter order stays stable, and graded answers
   show their strength change. Strength is a saved estimate out of 100,
-  not accuracy or a completion target. New forms start at neutral 50; the first
-  two answers remain labeled First attempt or Early estimate.
+  with neutral 50 for forms without attempts. The displayed score is the
+  rounded mean of the included form scores. The first two category answers
+  remain labeled First attempt or Early estimate.
 - The active card may remove the current word from automatic Practice with an
   undo affordance. It must not remove a whole form family from the active card.
 - Main Practice prompts from the dictionary form only for forward production
@@ -124,8 +127,9 @@ confirms the new direction, update this document in the same change.
   derived subcategory, and word key.
 - Weakness steering affects Practice selection only. It must not shorten SRS
   intervals in this version.
-- Selection uses the same exact-form strength shown by the meters after delayed
-  retry handling. Saved lifetime correctness supplies a neutral-smoothed baseline;
+- After delayed retry handling, regular Practice favors the weakest checked
+  category with an eligible card using its displayed strength score. Within
+  that category, exact-form strength guides selection. Saved lifetime correctness supplies a neutral-smoothed baseline;
   the latest 30 distinct answers for that form are replayed in order, each moving
   strength 20% toward 100 for correct or 0 for incorrect. Correct answers raise
   strength and mistakes lower it, with small changes near the bounds sometimes

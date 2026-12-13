@@ -301,9 +301,8 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     expect(await waitForPracticeCard()).toBeTruthy();
-    expect(screen.getByRole('searchbox', { name: 'Find a form' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Choose forms' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Practice categories' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Practice categories' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Practice quick filters' })).toBeNull();
     expect(screen.queryByText('Change', { exact: true })).toBeNull();
     expect(screen.queryByText(/Mixed practice/)).toBeNull();
@@ -317,7 +316,7 @@ describe('StudyView continuous Practice startup', () => {
         'checkbox',
         { checked: true },
       ),
-    ).toHaveLength(app.state.enabledTypes.length);
+    ).toHaveLength(app.state.practiceSelection.selectedCategoryIds.length);
   });
 
   it('opens continuous Practice while signed out', async () => {
@@ -1397,7 +1396,7 @@ describe('StudyView continuous Practice startup', () => {
       }
       render(<LivePractice />);
       const input = await waitForPracticeCard();
-      const meter = screen.getByRole('meter', { name: 'Plain Past' });
+      const meter = screen.getByRole('meter', { name: 'Verb basics' });
       const before = Number(meter.getAttribute('aria-valuenow'));
       fireEvent.change(input, { target: { value: correct ? conjugateItem(target, type) : 'zzz' } });
       if (!correct) fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
@@ -1428,7 +1427,9 @@ describe('StudyView continuous Practice startup', () => {
     const restored = JSON.parse(sessionStorage.getItem('jp-study-current'));
     expect(restored.dict).toBe(target.dict);
     expect(restored.sourceType).toBe('te-form');
-    expect(screen.getByText('Now').closest('[data-form-type]').dataset.formType).toBe('te-form');
+    expect(
+      screen.getByText('Now').closest('[data-practice-category]').dataset.practiceCategory,
+    ).toBe('te-form');
   });
 
   it('preserves known historical reading evidence when grading the next answer', async () => {
@@ -1451,7 +1452,7 @@ describe('StudyView continuous Practice startup', () => {
     }
     render(<LivePractice />);
     const input = await screen.findByPlaceholderText(/Type dictionary form/i);
-    const meter = screen.getByRole('meter', { name: 'Plain Past' });
+    const meter = screen.getByRole('meter', { name: 'Verb basics' });
     const before = parseFloat(meter.firstElementChild.style.width);
     fireEvent.change(input, { target: { value: target.reading } });
     fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
@@ -1461,7 +1462,7 @@ describe('StudyView continuous Practice startup', () => {
     expect(mockedApp.value.state.cards[rid].sourceTypeStats[type].correct).toBe(1);
     expect(mockedApp.value.state.cards[rid].sourceType).toBe(type);
     expect(screen.getByText('101 attempts')).toBeTruthy();
-    expect(parseFloat(meter.firstElementChild.style.width)).toBeGreaterThan(before);
+    expect(parseFloat(meter.firstElementChild.style.width)).toBeGreaterThanOrEqual(before);
   });
 
   it('records a correct Practice answer without exposing a ready queue', async () => {

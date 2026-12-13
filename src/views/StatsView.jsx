@@ -1,5 +1,6 @@
 import React from 'react';
 import { FORM_GROUPS, getTypeInfo } from '../data/conjugationTypes.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
 import { useApp } from '../state/AppStateContext.jsx';
 import {
   accuracyForTotals,
@@ -156,6 +157,7 @@ export function StatsDashboard({ state, onPracticeTopic, onContinuePractice }) {
   const trendRows = practiceTrendDays(stats, 14);
   const topicRows = FORM_GROUPS.map((topic) => ({
     ...topic,
+    canPractice: topic.typeIds.some(practiceCategoryForType),
     totals: totalsForPracticeTopic(stats, topic),
     trend: topicTrend(stats.recent, topic),
   })).sort(
@@ -167,7 +169,17 @@ export function StatsDashboard({ state, onPracticeTopic, onContinuePractice }) {
   const strongest = [...ratedTopics].sort(
     (a, b) => accuracyForTotals(b.totals) - accuracyForTotals(a.totals),
   )[0];
-  const weakest = [...ratedTopics].sort(
+  const practiceTopics = topicRows
+    .filter((topic) => topic.canPractice)
+    .map((topic) => ({
+      ...topic,
+      totals: totalsForPracticeTopic(stats, {
+        ...topic,
+        typeIds: regularPracticeTypeIds(topic.typeIds),
+      }),
+    }))
+    .filter((topic) => topic.totals.attempted >= 3);
+  const weakest = [...practiceTopics].sort(
     (a, b) => accuracyForTotals(a.totals) - accuracyForTotals(b.totals),
   )[0];
   const production = modeTotals(stats, ['input', 'speak']);
@@ -175,15 +187,16 @@ export function StatsDashboard({ state, onPracticeTopic, onContinuePractice }) {
   const selfCheck = modeTotals(stats, ['self-check']);
   const recentMisses = stats.recent.filter((row) => !row.correct).slice(0, 5);
   const recentMissTopic = recentMisses
+    .filter((row) => practiceCategoryForType(row.typeId))
     .map((row) =>
       FORM_GROUPS.find((topic) => topic.id === row.topicId || topic.typeIds.includes(row.typeId)),
     )
     .find(Boolean);
   const recommendedTopic = weakest || recentMissTopic;
   const recommendationReason = weakest
-    ? ratedTopics.length === 1
-      ? 'Your only topic with at least 3 attempts so far. Keep practicing to build a clearer picture.'
-      : 'Your lowest-accuracy topic among those with at least 3 attempts.'
+    ? practiceTopics.length === 1
+      ? 'Your only Practice topic with at least 3 attempts so far.'
+      : 'Your lowest-accuracy Practice topic among those with at least 3 attempts.'
     : recentMissTopic
       ? 'Try a topic from your recent misses. More answers are needed to compare topic accuracy.'
       : 'Keep your current Practice selection. More answers will help identify a useful next topic.';
@@ -355,11 +368,13 @@ export function StatsDashboard({ state, onPracticeTopic, onContinuePractice }) {
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           {topicRows.map((topic) => {
             const accuracy = accuracyForTotals(topic.totals);
+            const Topic = topic.canPractice ? 'button' : 'div';
             return (
-              <button
+              <Topic
                 key={topic.id}
-                type="button"
-                onClick={() => onPracticeTopic?.(topic.id)}
+                {...(topic.canPractice
+                  ? { type: 'button', onClick: () => onPracticeTopic?.(topic.id) }
+                  : {})}
                 className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-3 text-left transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-stone-800 dark:bg-stone-950 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/25"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -385,7 +400,7 @@ export function StatsDashboard({ state, onPracticeTopic, onContinuePractice }) {
                     style={{ width: `${topic.totals.attempted ? accuracy : 0}%` }}
                   />
                 </div>
-              </button>
+              </Topic>
             );
           })}
         </div>

@@ -58,7 +58,9 @@ export default function ReviewInventoryView() {
 
   function practiceInventoryWord(word) {
     const type = compatibleTypes(word).find(
-      (item) => !['plain-present', 'adj-plain-present'].includes(item.id),
+      (item) =>
+        (!state.enabledTypes || state.enabledTypes.includes(item.id)) &&
+        !['plain-present', 'adj-plain-present'].includes(item.id),
     )?.id;
     practiceWord(word, type, { source: 'tools', launchMode: 'inventory' });
   }

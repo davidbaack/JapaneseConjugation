@@ -265,6 +265,7 @@ const STATIVE_BASE_FORMS = [
   'polite-negative',
   'polite-past-negative',
   'te-form',
+  'connecting-tari',
   'conditional-tara',
   'negative-conditional-tara',
   'conditional-ba',
@@ -787,6 +788,14 @@ export function conjugate(verb, type) {
     return negativeTeConnectiveForm(conjugate(verb, 'plain-negative'));
   if (type === 'negative-zu') return negativeZuForm(verb);
   if (type === 'negative-zuni') return negativeZuniForm(verb);
+  if (type === 'connecting-tari') {
+    const past = conjugate(verb, 'plain-past');
+    return past ? past + 'り' : '';
+  }
+  if (type === 'connecting-nagara') {
+    const stem = desiderativeStem(verb);
+    return stem ? stem + 'ながら' : '';
+  }
   const progressiveEnding = {
     progressive: 'いる',
     'progressive-polite': 'います',

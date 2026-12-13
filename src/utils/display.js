@@ -664,6 +664,8 @@ export function englishForForm(item, type) {
       (a) => `was not ${gerund(a)} / had not been ${gerund(a)} (polite)`,
     ),
     'negative-te': mapActionMeaning(item.meaning, (a) => `without ${gerund(a)}`),
+    'connecting-tari': `do things like ${gerund(action)}`,
+    'connecting-nagara': `while ${gerund(action)}`,
     'negative-te-connective': mapActionMeaning(
       item.meaning,
       (a) => `not ${gerund(a)}, and... / because someone does not ${a}`,

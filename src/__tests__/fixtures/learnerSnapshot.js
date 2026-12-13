@@ -3,7 +3,10 @@ import { wordKey } from '../../utils/conjugator.js';
 import { mergePracticePrefs } from '../../utils/practicePrefs.js';
 import { recordGuideAttempt } from '../../utils/guidePractice.js';
 import { bumpSessionMistakePattern, diagnoseMistake } from '../../utils/mistakeDiagnosis.js';
-import { practiceSelectionForTypeIds } from '../../utils/practiceSelection.js';
+import {
+  practiceSelectionForTypeIds,
+  updateStatePracticeSelection,
+} from '../../utils/practiceSelection.js';
 import { recordPracticeAnswer } from '../../utils/practiceStats.js';
 import { recordReadinessAttempt } from '../../utils/readiness.js';
 import { formFamilyForType } from '../../utils/reviewScope.js';
@@ -28,10 +31,11 @@ export const SNAPSHOT_OTHER_WORD = {
 // This covers every persisted state bucket, rather than exporting empty defaults
 // that could survive a destructive reset unnoticed.
 export function makeLearnerSnapshot() {
-  const state = defaultState();
+  const state = updateStatePracticeSelection(
+    defaultState(),
+    practiceSelectionForTypeIds(['plain-past', 'te-form']),
+  );
   const cardId = cardIdFor(SNAPSHOT_WORD, 'plain-past');
-  state.practiceSelection = practiceSelectionForTypeIds(['plain-past', 'te-form']);
-  state.enabledTypes = ['plain-past', 'te-form'];
 
   for (let index = 0; index < 7; index += 1) {
     const eventId = `snapshot-${index}`;
