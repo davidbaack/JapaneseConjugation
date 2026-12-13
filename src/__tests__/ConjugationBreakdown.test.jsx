@@ -10,6 +10,7 @@ afterEach(cleanup);
 const KAKU = { dict: '書く', reading: 'かく', meaning: 'to write', group: 'godan' };
 const IKU = { dict: '行く', reading: 'いく', meaning: 'to go', group: 'godan' };
 const KAERU = { dict: '帰る', reading: 'かえる', meaning: 'to return home', group: 'godan' };
+const TORU = { dict: '取る', reading: 'とる', meaning: 'to take', group: 'godan' };
 const YOMU = { dict: '読む', reading: 'よむ', meaning: 'to read', group: 'godan' };
 const TABERU = { dict: '食べる', reading: 'たべる', meaning: 'to eat', group: 'ichidan' };
 const BENKYOU = { dict: '勉強する', reading: 'べんきょうする', meaning: 'to study', group: 'suru' };
@@ -73,10 +74,7 @@ describe('ConjugationBreakdown', () => {
     expect(screen.getByText('Visual Rule Path')).toBeTruthy();
     expect(screen.getByText('1. What category is this and why?')).toBeTruthy();
     expect(screen.getByText('godan / u-verb')).toBeTruthy();
-    expect(screen.getByText(/its final kana く row-shifts/)).toBeTruthy();
-    expect(screen.getByText(/く → か \/ き \/ け \/ こ/)).toBeTruthy();
-    expect(screen.getByText(/書きます shows き, 書かない shows か/)).toBeTruthy();
-    expect(screen.getByText(/Watch for る-ending godan verbs too/)).toBeTruthy();
+    expect(screen.getByText('It ends in く, a godan ending.')).toBeTruthy();
     expect(screen.getByText('2. Apply the rule')).toBeTruthy();
     expect(screen.queryByText('From dictionary/plain form')).toBeNull();
     expect(screen.queryByText('From polite/masu stem')).toBeNull();
@@ -137,34 +135,22 @@ describe('ConjugationBreakdown', () => {
     render(<ConjugationBreakdown word={TABERU} type="plain-past" />);
 
     expect(screen.getByText('ichidan / ru-verb')).toBeTruthy();
-    expect(
-      screen.getByText(/final る simply drops, and the stem 食べ stays the same/),
-    ).toBeTruthy();
-    expect(screen.getByText(/Tell-tale sign: 食べます and 食べない just drop る/)).toBeTruthy();
-    expect(
-      screen.getByText(/Compare: a る-ending godan verb \(帰る, 入る, 走る\) row-shifts/),
-    ).toBeTruthy();
+    expect(screen.getByText('Ichidan verbs end in -iru or -eru (i or e before る).')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'ます form' }));
     expect(screen.getByText('食べます -> 食べ -> 食べた')).toBeTruthy();
   });
 
-  it('explains godan る traps as changing rather than dropping る', () => {
+  it('shows one category cue for a godan verb with an ichidan-like ending', () => {
     render(<ConjugationBreakdown word={KAERU} type="plain-past" />);
 
-    expect(screen.getByText('godan / u-verb')).toBeTruthy();
+    const category = within(
+      screen.getByText('1. What category is this and why?').closest('section'),
+    );
+    expect(category.getByText('godan / u-verb')).toBeTruthy();
     expect(
-      screen.getByText(/帰る ends in る, so it looks like an ichidan \(ru-verb\)/),
+      category.getByText('It looks ichidan (-iru or -eru). Final る becomes ら in 帰らない.'),
     ).toBeTruthy();
-    expect(screen.getByText(/the final る does not just drop/)).toBeTruthy();
-    expect(
-      screen.getByText(/shifts to the other sounds in its row \(ら \/ り \/ れ \/ ろ\)/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/Tell-tale sign: 帰ります and 帰らない keep a り \/ ら sound/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/Common る-trap verbs to memorize: 帰る, 入る, 走る, and 切る/),
-    ).toBeTruthy();
+    expect(category.queryByRole('list')).toBeNull();
     const masuTab = screen.getByRole('tab', { name: 'ます form' });
     fireEvent.keyDown(masuTab, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'ます form', selected: true })).toBeTruthy();
@@ -172,24 +158,26 @@ describe('ConjugationBreakdown', () => {
     expect(screen.getByText('帰ります -> 帰り -> 帰った')).toBeTruthy();
   });
 
+  it('gives other る-ending godan verbs the ordinary godan cue', () => {
+    render(<ConjugationBreakdown word={TORU} type="plain-past" />);
+
+    expect(screen.getByText('godan / u-verb')).toBeTruthy();
+    expect(screen.getByText('The final kana changes when it conjugates.')).toBeTruthy();
+    expect(screen.queryByText(/looks ichidan/)).toBeNull();
+  });
+
   it('keeps suru and kuru style verbs in one learner-facing irregular bucket', () => {
     render(<ConjugationBreakdown word={BENKYOU} type="plain-past" />);
 
     expect(screen.getByText('irregular')).toBeTruthy();
-    expect(
-      screen.getByText(/勉強する is in the irregular bucket: it is 勉強 \+ する/),
-    ).toBeTruthy();
-    expect(screen.getByText(/the する part does not follow godan or ichidan rules/)).toBeTruthy();
-    expect(screen.getByText(/Recognize it by the する ending/)).toBeTruthy();
-    expect(screen.getByText(/The 勉強 part never changes; only する does/)).toBeTruthy();
+    expect(screen.getByText('The する ending becomes しない in the negative.')).toBeTruthy();
 
     cleanup();
     render(<ConjugationBreakdown word={KURU} type="plain-past" />);
 
     expect(screen.getByText('irregular')).toBeTruthy();
-    expect(screen.getByText(/its root sound changes \(き \/ こ \/ く\)/)).toBeTruthy();
     expect(
-      screen.getByText(/Recognize 来る as its own pattern and memorize its forms/),
+      screen.getByText('来る changes its reading from くる to こない in the negative.'),
     ).toBeTruthy();
   });
 

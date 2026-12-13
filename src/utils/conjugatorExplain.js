@@ -334,86 +334,51 @@ function categoryExampleForm(item, type) {
   }
 }
 
-function slashList(values) {
-  return values.filter(Boolean).join(' / ');
-}
-
-function dictStemForFinal(item, ending) {
-  const dict = item?.dict || item?.reading || '';
-  if (ending && dict.endsWith(ending)) return dict.slice(0, -ending.length);
-  return fallbackStem(item, ending);
-}
+const ICHIDAN_LIKE_ENDING = /[いきしちにひみりぎじぢびぴえけせてねへめれげぜでべぺ]る$/;
 
 function learnerCategoryInfo(item) {
   const group = item?.group || '';
   const dict = item?.dict || item?.reading || '';
   const reading = item?.reading || '';
-  const ending = reading.slice(-1);
 
   if (group === 'godan') {
-    const polite = categoryExampleForm(item, 'polite-present');
-    const negative = categoryExampleForm(item, 'plain-negative');
-    const rowShift = slashList([A_ROW[ending], I_ROW[ending], E_ROW[ending], O_ROW[ending]]);
-    const isRuTrap = ending === 'る';
-    const isIkuException = reading === 'いく' || dict === '行く';
+    const label = 'godan / u-verb';
+    const base = reading || dict;
+    const ending = base.slice(-1);
+    if (ICHIDAN_LIKE_ENDING.test(base)) {
+      const negative = categoryExampleForm(item, 'plain-negative');
+      return {
+        label,
+        why: `It looks ichidan (-iru or -eru). Final る becomes ら in ${negative || 'the negative'}.`,
+      };
+    }
     return {
-      label: 'godan / u-verb',
-      why: isRuTrap
-        ? `${dict} ends in る, so it looks like an ichidan (ru-verb) — but it is actually godan (u-verb). The giveaway: when it conjugates, the final る does not just drop. It shifts to the other sounds in its row (ら / り / れ / ろ), called row-shifting, instead of disappearing.`
-        : `${dict} is a godan (u-verb): its final kana ${ending} row-shifts — it changes to the other sounds in its row (${ending} → ${rowShift}) depending on the ending, instead of dropping. That row-shifting is the defining godan trait.`,
-      checks: [
-        isRuTrap
-          ? polite &&
-            negative &&
-            `Tell-tale sign: ${polite} and ${negative} keep a り / ら sound. A true ichidan verb would simply drop る (compare 食べる → 食べます / 食べない).`
-          : polite &&
-            negative &&
-            `Tell-tale sign: the polite form keeps an い-sound and the plain negative keeps an あ-sound — ${polite} shows ${I_ROW[ending]}, ${negative} shows ${A_ROW[ending]}. The final kana changes rather than vanishes.`,
-        isRuTrap &&
-          'Common る-trap verbs to memorize: 帰る, 入る, 走る, and 切る. They look ichidan but row-shift like godan.',
-        isIkuException &&
-          `Heads-up: ${dict} is still godan, but its te / past forms are an exception (行って / 行った), so memorize those separately.`,
-        !isRuTrap &&
-          'Watch for る-ending godan verbs too: words like 帰る, 入る, 走る, and 切る look ichidan at first but row-shift like godan.',
-      ].filter(Boolean),
+      label,
+      why:
+        ending !== 'る' && A_ROW[ending]
+          ? `It ends in ${ending}, a godan ending.`
+          : 'The final kana changes when it conjugates.',
     };
   }
 
   if (group === 'ichidan') {
-    const stem = dictStemForFinal(item, 'る');
-    const negative = categoryExampleForm(item, 'plain-negative');
-    const polite = categoryExampleForm(item, 'polite-present');
     return {
       label: 'ichidan / ru-verb',
-      why: `${dict} is an ichidan (ru-verb): the final る simply drops, and the stem ${stem || 'before る'} stays the same for every form. There is no row-shifting (sound change) like godan.`,
-      checks: [
-        polite &&
-          negative &&
-          `Tell-tale sign: ${polite} and ${negative} just drop る — no り / ら sound appears. A godan る-verb like 帰る would show 帰ります / 帰らない instead.`,
-        'Compare: a る-ending godan verb (帰る, 入る, 走る) row-shifts to ら / り / れ / ろ instead of only dropping る.',
-      ].filter(Boolean),
+      why: 'Ichidan verbs end in -iru or -eru (i or e before る).',
     };
   }
 
   if (group === 'suru') {
-    const stem = dictStemForFinal(item, 'する');
     return {
       label: 'irregular',
-      why: `${dict} is in the irregular bucket: it is ${stem || 'a noun'} + する, and the する part does not follow godan or ichidan rules. The ${stem || 'first'} part stays put while する is the irregular piece.`,
-      checks: [
-        `Recognize it by the する ending: anything built on する is irregular, so its forms are memorized, not derived from a verb-group rule.`,
-        `The ${stem || 'noun'} part never changes; only する does.`,
-      ].filter(Boolean),
+      why: 'The する ending becomes しない in the negative.',
     };
   }
 
   if (group === 'kuru') {
     return {
       label: 'irregular',
-      why: `${dict} is in the irregular bucket: its root sound changes (き / こ / く) depending on the form, so no single godan or ichidan rule fits it.`,
-      checks: [
-        'Recognize 来る as its own pattern and memorize its forms rather than deriving them from a verb group.',
-      ],
+      why: '来る changes its reading from くる to こない in the negative.',
     };
   }
 
@@ -1218,7 +1183,7 @@ export function explainConjugation(verb, type) {
       ],
     };
     [rule, derivation] = M[type] || ['', result];
-    if (/[いきしちにひみりぎじぢびぴえけせてねへめれげぜでべぺ]る$/.test(reading)) {
+    if (ICHIDAN_LIKE_ENDING.test(reading)) {
       note = `Trap: ${dict} looks ichidan but is godan.`;
     }
     if (type === 'short-causative-passive' && last === 'す') {
