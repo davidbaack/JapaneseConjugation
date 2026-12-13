@@ -14,7 +14,10 @@ import { clearSentenceCorpusCache } from '../utils/sentenceCorpus.js';
 import { buildReadinessFamilyRows } from '../utils/readiness.js';
 import { recordPracticeAnswer } from '../utils/practiceStats.js';
 import { applyGuideAttemptToState } from '../utils/guidePractice.js';
-import { SENTENCE_REQUEST_TIMEOUT_MS } from '../utils/sentenceDeadline.js';
+import {
+  SENTENCE_PROMPT_GRACE_MS,
+  SENTENCE_REQUEST_TIMEOUT_MS,
+} from '../utils/sentenceDeadline.js';
 
 const mockedApp = vi.hoisted(() => ({ value: null }));
 const mockedSpeech = vi.hoisted(() => ({ playPronunciation: vi.fn() }));
@@ -911,6 +914,35 @@ describe('StudyView continuous Practice startup', () => {
     expect(screen.getByText('Answer with the dictionary form.')).toBeTruthy();
   });
 
+  it('restores the reviewed exercise meaning on a saved polite past する card', async () => {
+    const target = {
+      dict: 'する',
+      reading: 'する',
+      meaning: 'to do, to try; to wear small items (e.g., necktie, watch, etc.)',
+      group: 'suru',
+    };
+    const exerciseMeaning = 'to do';
+    const type = 'polite-past';
+    persistStudyCard(target, type);
+    mockedApp.value = makeApp({
+      allWords: [{ ...target, exerciseMeaning }],
+      practicePrefs: { ...DEFAULT_PREFS, sentenceMode: true },
+    });
+    mockedSentences.bundled.mockImplementation(async (word) =>
+      word.exerciseMeaning === exerciseMeaning
+        ? approvedSentenceEntry(word, type, '私は宿題を{w}。', 'I did my homework.')
+        : null,
+    );
+
+    render(<StudyView />);
+
+    await screen.findByRole('textbox', { name: 'Fill only the blank', exact: true });
+    expect(screen.queryByText(/Sentence context is unavailable/)).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('jp-study-current')).word.exerciseMeaning).toBe(
+      exerciseMeaning,
+    );
+  });
+
   it('waits briefly for reviewed context without generating an unchecked fallback', async () => {
     vi.useFakeTimers();
     const target = STARTER_VERBS[0];
@@ -918,7 +950,7 @@ describe('StudyView continuous Practice startup', () => {
     mockedSentences.bundled.mockImplementation(
       () =>
         new Promise((resolve) =>
-          setTimeout(() => resolve(approvedSentenceEntry(target, type)), 100),
+          setTimeout(() => resolve(approvedSentenceEntry(target, type)), 600),
         ),
     );
     mockedApp.value = makeApp({
@@ -928,11 +960,12 @@ describe('StudyView continuous Practice startup', () => {
 
     render(<StudyView />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(500);
     });
-    expect(screen.getByPlaceholderText(/Type romaji or kana/i)).toBeTruthy();
+    expect(screen.getByText('Loading sentence context…')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
     expect(document.querySelector('[data-sentence-mode="forward-cloze"]')).toBeNull();
-    expect(screen.queryByText(/No reviewed sentence/)).toBeNull();
+    expect(screen.queryByText(/Sentence context is unavailable/)).toBeNull();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
@@ -943,6 +976,9 @@ describe('StudyView continuous Practice startup', () => {
     expect(sentenceCard.textContent).toContain('[______]');
     expect(sentenceCard.closest('details')).toBeNull();
     expect(sentenceCard.className).not.toContain('hidden');
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: 'Fill only the blank' }),
+    );
   });
 
   it('freezes ordinary Practice if reviewed context arrives after the grace window', async () => {
@@ -963,10 +999,10 @@ describe('StudyView continuous Practice startup', () => {
 
     render(<StudyView />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(SENTENCE_PROMPT_GRACE_MS);
     });
     expect(document.querySelector('[data-sentence-mode]')).toBeNull();
-    expect(screen.getByText(/No reviewed sentence for this word and form yet/)).toBeTruthy();
+    expect(screen.getByText(/Sentence context is unavailable/)).toBeTruthy();
     const input = screen.getByPlaceholderText(/Type romaji or kana/i);
     fireEvent.change(input, { target: { value: 'a' } });
 
@@ -993,7 +1029,7 @@ describe('StudyView continuous Practice startup', () => {
     });
     render(<StudyView />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(SENTENCE_PROMPT_GRACE_MS);
     });
     const input = screen.getByPlaceholderText(/Type romaji or kana/i);
     fireEvent.change(input, { target: { value: 'a' } });
@@ -1032,7 +1068,7 @@ describe('StudyView continuous Practice startup', () => {
 
     render(<StudyView />);
     const input = await screen.findByPlaceholderText(/Type romaji or kana/i, {}, { timeout: 5000 });
-    await screen.findByText(/No reviewed sentence for this word and form yet/);
+    await screen.findByText(/Sentence context is unavailable/);
     expect(document.querySelector('[data-sentence-mode]')).toBeNull();
     expect(mockedApp.value.setPracticePrefs).not.toHaveBeenCalled();
     expect(mockedApp.value.state.session.reviewed).toBe(0);
@@ -1282,10 +1318,10 @@ describe('StudyView continuous Practice startup', () => {
     });
     expect(mockedSpeech.playPronunciation).not.toHaveBeenCalled();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(SENTENCE_PROMPT_GRACE_MS);
     });
     expect(screen.getByText('Listening prompt')).toBeTruthy();
-    expect(screen.getByText(/No reviewed sentence/)).toBeTruthy();
+    expect(screen.getByText(/Sentence context is unavailable/)).toBeTruthy();
     expect(mockedSpeech.playPronunciation).toHaveBeenCalledTimes(1);
     expect(mockedSpeech.playPronunciation.mock.calls[0][0]).not.toContain('昼');
     fireEvent.click(screen.getByRole('button', { name: 'Show text' }));

@@ -91,19 +91,6 @@ test.describe('Reviewed Sentence practice', () => {
     await openAdverbPractice(page);
     await page.getByRole('button', { name: 'Sentence off', exact: true }).click();
     const panel = page.getByRole('tabpanel', { name: 'Practice', exact: true });
-    // A first cold load may finalize ordinary Practice before the chunk arrives.
-    // The next exact focused card must use the reviewed cached content.
-    await expect(panel).toContainText(/子どもに|No reviewed sentence/);
-    if (
-      await page
-        .getByText('No reviewed sentence for this word and form yet. Practice the word below.', {
-          exact: true,
-        })
-        .isVisible()
-    ) {
-      await page.getByRole('button', { name: 'Back to Lookup', exact: true }).click();
-      await page.getByRole('button', { name: 'Practice this form', exact: true }).click();
-    }
     await expect(panel).toContainText('子どもに');
     await expect(page.getByText('Sentence context', { exact: true })).toHaveCount(0);
     await page.getByRole('textbox', { name: 'Fill only the blank', exact: true }).fill('zzzz');
@@ -112,6 +99,42 @@ test.describe('Reviewed Sentence practice', () => {
     await expect(page.getByText('I speak gently to a child.', { exact: true })).toBeVisible();
     await expect(panel).not.toContainText('[______]');
     await expect(page.getByText('Not quite.', { exact: true }).last()).toBeVisible();
+  });
+
+  test('the first する exercise waits for the reviewed polite past sentence', async ({
+    page,
+    context,
+  }) => {
+    const word = { dict: 'する', reading: 'する', meaning: 'to do', group: 'suru' };
+    await page.addInitScript((starter) => {
+      sessionStorage.setItem(
+        'jp-study-current',
+        JSON.stringify({ ...starter, word: starter, type: 'polite-past' }),
+      );
+    }, word);
+    let releaseLexicon;
+    const allowLexicon = new Promise((resolve) => {
+      releaseLexicon = resolve;
+    });
+    await context.route('**/data/verb-lexicon.json', async (route) => {
+      await allowLexicon;
+      await route.continue();
+    });
+
+    try {
+      await page.goto('./');
+      await page.getByRole('button', { name: 'Sentence off', exact: true }).click();
+      await expect(page.getByText('Loading sentence context…')).toBeVisible();
+      await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toHaveCount(0);
+    } finally {
+      releaseLexicon();
+    }
+
+    await expect(page.getByRole('textbox', { name: 'Fill only the blank' })).toBeVisible();
+    await expect(page.locator('[data-sentence-mode="forward-cloze"]')).toContainText('宿題');
+    await page.getByRole('button', { name: 'Reveal', exact: true }).click();
+    await expect(page.locator('[data-sentence-mode="forward-cloze"]')).toContainText('しました');
+    await expect(page.getByText('I did my homework.', { exact: true })).toBeVisible();
   });
 
   test('cold offline context continues ordinary Practice and retains Sentence preference', async ({
@@ -126,7 +149,7 @@ test.describe('Reviewed Sentence practice', () => {
     await context.setOffline(true);
     await page.getByRole('button', { name: 'Sentence off', exact: true }).click();
     await expect(
-      page.getByText('No reviewed sentence for this word and form yet. Practice the word below.', {
+      page.getByText('Sentence context is unavailable for this card. Practice the word below.', {
         exact: true,
       }),
     ).toBeVisible();

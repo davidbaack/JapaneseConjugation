@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import {
@@ -6,10 +6,41 @@ import {
   loadBundledCorpusChunks,
 } from '../../scripts/report-sentence-corpus-quality.js';
 import { loadSentenceWordMap } from '../../scripts/sentenceEnglish.js';
+import { STARTER_VERBS } from '../data/starterWords.js';
+import { loadBundledVerbLexicon, resolveStarterSentenceWord } from '../data/bundledVerbLexicon.js';
 import { buildReviewedSentence } from '../utils/reviewedSentenceFrames.js';
+import { verifySentenceValue } from '../utils/sentenceTrust.js';
 import { sha256 } from '../../scripts/sentenceReview.js';
 
 describe('published sentence trust', () => {
+  it('uses the approved polite past sentence for the cold starter する identity', async () => {
+    const starter = STARTER_VERBS.find((word) => word.dict === 'する');
+    const type = 'polite-past';
+    const { rows } = JSON.parse(readFileSync(`public/data/sentences/by-type/${type}.json`, 'utf8'));
+    const [, jaTemplate, en, segments, review] = rows.find(([key]) => key === 'suru:する');
+    const sentence = { jaTemplate, en, segments, review };
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => JSON.parse(readFileSync('public/data/verb-lexicon.json', 'utf8')),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const [canonical] = await Promise.all([
+        resolveStarterSentenceWord(starter),
+        loadBundledVerbLexicon(),
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(await verifySentenceValue(starter, type, sentence)).toBe(false);
+      expect(await verifySentenceValue(canonical, type, sentence)).toBe(true);
+      expect(jaTemplate).toBe('私は宿題を{w}。');
+
+      const custom = { ...starter, meaning: 'to wear a watch' };
+      expect(await resolveStarterSentenceWord(custom)).toBe(custom);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('ships only structurally valid current content approvals', () => {
     const report = reportBundledSentenceCorpusQuality();
     expect(report.totalRows).toBeGreaterThan(0);

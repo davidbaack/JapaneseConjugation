@@ -159,6 +159,12 @@ are rejected. Generic offline templates are not used in automatic Practice.
 Reviewed chunks remain available offline after caching; cold offline cards use
 ordinary word Practice when reviewed context is unavailable.
 
+Practice waits up to two seconds for reviewed context before showing the
+exercise. A match opens as a sentence exercise. If context is unavailable when
+the wait ends, that card opens as word Practice with Sentence still enabled.
+Starter cards use the matching bundled lexicon entry to recover the reviewed
+identity when the starter and lexicon carry the same exercise sense.
+
 Each type chunk has a SHA-256 revision over its rows. The manifest revision binds
 all sorted type revisions. Workbox sentence caches use v2, and local database
 caches include the review policy and publication revision. The active exercise
