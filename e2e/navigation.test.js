@@ -98,8 +98,10 @@ test.describe('Tab navigation', () => {
 
     await page.locator('nav').getByRole('tab', { name: 'Settings', exact: true }).click();
     await expect(page.getByText('Display scripts')).toBeVisible();
-    await page.getByText('Data & account').click();
-    await expect(page.getByText('Backup & restore')).toBeVisible();
+    await page.getByText('Data & account', { exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Backup & restore', exact: true }),
+    ).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       320,
     );
@@ -212,10 +214,12 @@ test.describe('Tab navigation', () => {
 
     await expect(page.getByText('Display scripts')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Cloud Sync' })).toBeVisible();
-    await expect(page.getByText('Data & account')).toBeVisible();
-    await expect(page.getByText('Backup & restore')).toBeHidden();
-    await page.getByText('Data & account').click();
-    await expect(page.getByText('Backup & restore')).toBeVisible();
+    await expect(page.getByText('Data & account', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Backup & restore', exact: true })).toBeHidden();
+    await page.getByText('Data & account', { exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Backup & restore', exact: true }),
+    ).toBeVisible();
     await expect(page.getByText('Practice session')).toHaveCount(0);
     await expect(page.getByText('Conjugation types in scope')).toHaveCount(0);
     await expect(page.getByText('Review style')).toHaveCount(0);

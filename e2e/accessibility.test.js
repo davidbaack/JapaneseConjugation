@@ -138,12 +138,14 @@ test.describe('Serious and critical accessibility checks', () => {
       }
 
       await page.locator('nav').getByRole('tab', { name: 'Settings', exact: true }).click();
-      const dataSummary = page.getByText('Data & account');
+      const dataSummary = page.getByText('Data & account', { exact: true });
       const details = dataSummary.locator('xpath=ancestor::details[1]');
       if (!(await details.getAttribute('open'))) {
         await dataSummary.click();
       }
-      await expect(page.getByText('Backup & restore')).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Backup & restore', exact: true }),
+      ).toBeVisible();
       await expectNoSeriousViolations(page, `Settings / ${mode}`);
     }
   });
