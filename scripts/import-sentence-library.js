@@ -32,6 +32,8 @@ const TEMPLATE_CAP = Number(process.env.SENTENCE_TEMPLATE_CAP || 100);
 const USE_KUROMOJI = process.env.SENTENCE_NO_KUROMOJI !== '1';
 
 // Lazily build the kuromoji tokenizer once (the dictionary load is async).
+/** @typedef {{ tokenize: (text: string) => Array<{ surface_form: string, reading?: string }> }} SentenceTokenizer */
+/** @type {Promise<SentenceTokenizer> | null} */
 let tokenizerPromise = null;
 function getTokenizer() {
   if (!tokenizerPromise) {
@@ -39,11 +41,13 @@ function getTokenizer() {
       const require = createRequire(import.meta.url);
       const dicPath = join(dirname(require.resolve('kuromoji')), '..', 'dict');
       const kuromoji = /** @type {any} */ ((await import('kuromoji')).default);
-      return new Promise((resolve, reject) => {
-        kuromoji
-          .builder({ dicPath })
-          .build((err, tokenizer) => (err ? reject(err) : resolve(tokenizer)));
-      });
+      return /** @type {Promise<SentenceTokenizer>} */ (
+        new Promise((resolve, reject) => {
+          kuromoji
+            .builder({ dicPath })
+            .build((err, tokenizer) => (err ? reject(err) : resolve(tokenizer)));
+        })
+      );
     })();
   }
   return tokenizerPromise;
@@ -53,6 +57,38 @@ function katakanaToHiragana(value) {
   return String(value || '').replace(/[ァ-ヶ]/g, (ch) =>
     String.fromCharCode(ch.charCodeAt(0) - 0x60),
   );
+}
+
+// Tokenizer defaults can choose an on-reading or split a compound incorrectly.
+// These whole-phrase contexts have separately reviewed ordinary noun readings;
+// they do not change a target word or readings inside unrelated compounds.
+function reviewedContextReadings(tokens, ja) {
+  const compounds = [];
+  if (/^(?:もし)?洗濯物が/u.test(ja)) compounds.push(['洗濯物', 'せんたくもの']);
+  if (/^(?:もし)?この料理[はが]有名な料理人によって/u.test(ja))
+    compounds.push(['料理人', 'りょうりにん']);
+  let result = tokens;
+  for (const [surface, reading] of compounds) {
+    const revised = [];
+    for (let start = 0; start < result.length; start += 1) {
+      let joined = '';
+      let end = start;
+      while (end < result.length && joined.length < surface.length) {
+        joined += result[end].surface;
+        end += 1;
+      }
+      if (joined === surface) {
+        revised.push({ surface, reading });
+        start = end - 1;
+      } else revised.push(result[start]);
+    }
+    result = revised;
+  }
+  if (/^この(?:白い|薄い)紙について話した。$/u.test(ja))
+    result = result.map((token) =>
+      token.surface === '紙' ? { ...token, reading: 'かみ' } : token,
+    );
+  return result;
 }
 
 // Derive accurate per-token furigana segments from the sentence via kuromoji,
@@ -66,7 +102,7 @@ export async function deriveSentenceSegments(ja, expectedSurface) {
       surface: t.surface_form,
       reading: t.reading && t.reading !== '*' ? katakanaToHiragana(t.reading) : '',
     }));
-    const result = buildSegments(tokens, expectedSurface);
+    const result = buildSegments(reviewedContextReadings(tokens, ja), expectedSurface);
     return result.ok ? result.segments : null;
   } catch {
     return null;

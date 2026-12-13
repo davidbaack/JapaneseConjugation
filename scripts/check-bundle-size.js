@@ -14,11 +14,12 @@ const SERVICE_WORKER_PATH = join(DIST_DIR, 'sw.js');
 // These caps retain material room above the August 2026 baseline while making
 // regressions in the first load and PWA install visible independently.
 const EAGER_CRITICAL_GZIP_KB = 160;
-// Includes every Workbox install asset, notably the 2,162-word offline lexicon.
+// Includes every Workbox install asset, notably the 2,091-word offline lexicon.
 // The August 2026 baseline is ~361 KB, leaving about 15% headroom without
 // weakening the separate eager or whole-JS/CSS budgets.
 const PRECACHE_GZIP_KB = 415;
-const TOTAL_GZIP_KB = 330;
+// Includes lazy-loaded views and lesson support copy (~337 KB after the UX/a11y overhaul).
+const TOTAL_GZIP_KB = 345;
 const MAX_CHUNK_GZIP_KB = 70;
 
 const KB = 1024;

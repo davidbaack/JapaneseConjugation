@@ -6,8 +6,23 @@
 // error). Only *transient* failures are retried — auth/validation errors fail
 // fast so the user gets immediate, actionable feedback.
 
-/** @param {number} ms */
-const DEFAULT_SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** @param {number} ms @param {AbortSignal} [signal] */
+const DEFAULT_SLEEP = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(undefined);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 
 // Pull an HTTP-ish status code out of an error if one is present.
 /** @param {any} error */
@@ -19,12 +34,20 @@ function statusOf(error) {
   return m ? Number(m[1]) : 0;
 }
 
+/** @param {any} error */
+function retryAfterOf(error) {
+  return typeof error?.retryAfterMs === 'number' && Number.isFinite(error.retryAfterMs)
+    ? Math.max(0, error.retryAfterMs)
+    : 0;
+}
+
 // Heuristic: is this error worth retrying? Network blips, timeouts, rate limits
 // (429), and server errors (5xx) are transient; everything else (bad request,
 // auth, validation) is not and should fail immediately.
 /** @param {any} error */
 export function isTransientError(error) {
   if (!error) return false;
+  if (error.name === 'AbortError' || error.retryable === false) return false;
   const msg = String(error.message || error).toLowerCase();
   if (
     msg.includes('timed out') ||
@@ -53,7 +76,8 @@ export function isTransientError(error) {
  * @property {boolean} [jitter]      Apply [50%,100%] jitter to each delay.
  * @property {(error: any) => boolean} [shouldRetry]
  * @property {(error: any, attempt: number, delay: number) => void} [onRetry]
- * @property {(ms: number) => Promise<void>} [sleep]
+ * @property {(ms: number, signal?: AbortSignal) => Promise<void>} [sleep]
+ * @property {AbortSignal} [signal]
  */
 /**
  * @template T
@@ -71,21 +95,30 @@ export async function retryWithBackoff(fn, options = {}) {
     shouldRetry = isTransientError,
     onRetry,
     sleep = DEFAULT_SLEEP,
+    signal,
   } = options;
 
   let attempt = 0;
   for (;;) {
+    signal?.throwIfAborted();
     try {
-      return await fn(attempt);
+      const result = await fn(attempt);
+      signal?.throwIfAborted();
+      return result;
     } catch (error) {
+      signal?.throwIfAborted();
       attempt += 1;
       if (attempt > retries || !shouldRetry(error)) throw error;
+      const retryAfter = retryAfterOf(error);
+      if (retryAfter > maxDelay) throw error;
       let delay = Math.min(maxDelay, baseDelay * factor ** (attempt - 1));
       // Full jitter in the [50%, 100%] band so concurrent clients don't
       // synchronize their retries into a thundering herd.
       if (jitter) delay = Math.round(delay * (0.5 + Math.random() * 0.5));
+      // Retry-After is a lower bound; jitter must never retry admission early.
+      delay = Math.max(delay, retryAfter);
       if (onRetry) onRetry(error, attempt, delay);
-      await sleep(delay);
+      await sleep(delay, signal);
     }
   }
 }

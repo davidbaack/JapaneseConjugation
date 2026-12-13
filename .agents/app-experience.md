@@ -33,13 +33,12 @@ confirms the new direction, update this document in the same change.
   not add attempts. Ordinary tab activity merges automatically; a stale tab
   pauses after a restore, reset, or account replacement. Existing historical
   counts are preserved conservatively rather than inventing missing answers.
-- Learn teaches forms and verb/adjective groups from start to finish through
-  three collapsed tracks and one searchable lesson index. Practice topics and
-  Learn lessons use the same exact-form taxonomy. Semantically related lessons
-  may remain adjacent in a teaching track, but mechanically distinct forms such
-  as Volitional and Wanting, or Honorific and Humble, remain separate lessons.
-  A Learn practice action replaces the current Practice selection with the
-  lesson's forms; it does not create a bounded or temporary session.
+- Learn teaches forms and verb/adjective groups through three collapsed tracks
+  and one searchable lesson index. Lessons teach exact forms. Regular Practice
+  uses nine categories with representative forms from both elementary volumes
+  of GENKI and Minna no Nihongo. A Learn Practice action selects matching
+  categories. An explicit action for a supported form outside that pool opens
+  the exact form in Guide and keeps the current Practice selection.
 - Drills contains Ending Lab, group drills, and speed games.
 - Tools contains lookup, check, word management, saved lists, and custom words.
 - Settings is for durable display, audio, sync, backup, and reset preferences.
@@ -52,43 +51,45 @@ confirms the new direction, update this document in the same change.
 - Practice has no run, workout, daily-goal, completion, or temporary-focus
   framing. The learner chooses what they want to practice and answers
   continuously.
-- Practice leads with the active exercise while keeping its category and filter
-  controls visible in a compact area above the card. There is no Change menu.
-- All learner-facing categories appear as positive multi-select chips. On narrow
-  screens they stay in one horizontally scrollable row with boundary cues; on
-  desktop they wrap into no more than two compact rows. Category descriptions
-  remain available to assistive technology, while each chip uses a compact
-  second line for representative Japanese endings, plain-English meanings, and
-  a live matching-form count.
-- Time, Polarity, and Style filters remain visible below the category chips. On
-  narrow screens their segmented radio groups share a second horizontal rail;
-  on desktop they sit side by side. There is no separate Mixed mode, saved-mix
-  override, Quick picks section, or duplicate Browse-all hierarchy.
-- Fresh learners start with Core forms. Learner-facing categories are broader
-  than the exact-form families used by Learn, Stats, readiness, and weakness
-  analysis; a launch from those surfaces still selects its exact intended forms.
-- Global quick filters narrow selected categories by Time (All, Non-past,
-  Past), Polarity (All, Positive, Negative), and Style (All, Plain, Polite).
-  Specific filters match only exact forms carrying that distinction; neutral
-  forms are excluded. The UI shows the live matching count and refuses a change
-  that would leave no matching forms rather than silently substituting forms.
-- Exact forms remain available in one optional See all forms disclosure. It can
-  inspect categories that are off and shows each form's Japanese marker,
-  meaning, and example conjugations. Choosing a form from an off category turns
-  on only that form; additions blocked by global filters explain which filters
-  must be relaxed. Multiple selected categories are balanced by category rather
-  than by raw exact-form count, so a large category cannot drown out a small one.
-- A manual category, filter, or exact-form change keeps the active card if it is still
+- Practice leads with the active exercise and includes an always-visible
+  Form strength list beside it on desktop. On narrow screens, a short,
+  vertically scrollable list sits above the exercise.
+- Practice keeps the word, target form, and answer together without a generic
+  beginner-help disclosure. Foundational definitions and examples live in Learn;
+  Hint and Guide provide help with the current exercise.
+- Use one checkbox each for Verb basics, Te-form & requests, Potential,
+  Desire & volitional, Conditionals, Commands & prohibitions, Passive &
+  causative, Connecting forms (たり and ながら), and Adjectives. Each card
+  names and grades its exact form. Standalone copula, colloquial contractions,
+  and extra combinations such as polite past causative-passive are outside
+  regular Practice. Include all applicable verb classes and common exceptions.
+- Start with Verb basics (plain and polite nonpast, past, negative and past
+  negative). An upgrade from exact-form selection starts at Verb basics once
+  and keeps answer history. A checkbox immediately toggles its category. At
+  least one category stays checked.
+- An exact launch from Learn or Tools opens the intended regular Practice card
+  and selects its category. Supported forms outside the pool open in Guide.
+  Stats and other Practice recommendations use eligible forms.
+- A manual category change keeps the active card if it is still
   eligible. If the card becomes ineligible it is replaced immediately, the
   unfinished answer is cleared, and no skip, miss, retry, or progress event is
   recorded.
 - Practice settings control answer style, kana help, sentence context, and
-  other presentation choices without creating a session. The answer field and
+  other presentation choices without creating a session. Answer settings remains
+  expanded above the exercise. Narrow screens may scroll to the answer rather
+  than compressing these controls or requiring the answer in the first viewport.
+  The answer field and
   primary action remain reachable above the soft keyboard; Hint, Reveal, and
   Skip stay adjacent as secondary actions. Next card is likewise sticky during
   review.
 - Practice selection persists through `state.practiceSelection`; `enabledTypes`
   is a derived compatibility input for the card-selection engine.
+- Show one strength meter per category. Highlight the current card's category
+  separately from its checkbox. Meter order stays stable, and graded answers
+  show their strength change. Strength is a saved estimate out of 100,
+  with neutral 50 for forms without attempts. The displayed score is the
+  rounded mean of the included form scores. The first two category answers
+  remain labeled First attempt or Early estimate.
 - The active card may remove the current word from automatic Practice with an
   undo affordance. It must not remove a whole form family from the active card.
 - Main Practice prompts from the dictionary form only for forward production
@@ -126,24 +127,28 @@ confirms the new direction, update this document in the same change.
   derived subcategory, and word key.
 - Weakness steering affects Practice selection only. It must not shorten SRS
   intervals in this version.
-- Selection uses the lowest-skill enabled topic after delayed retry handling.
-  Exact missed cards reappear roughly five cards later when alternatives exist,
-  and family skill blends lifetime correctness, recent misses, readiness data,
-  and response speed. Untested and barely tested families display as neutral,
-  not weak.
+- After delayed retry handling, regular Practice favors the weakest checked
+  category with an eligible card using its displayed strength score. Within
+  that category, exact-form strength guides selection. Saved lifetime correctness supplies a neutral-smoothed baseline;
+  the latest 30 distinct answers for that form are replayed in order, each moving
+  strength 20% toward 100 for correct or 0 for incorrect. Correct answers raise
+  strength and mistakes lower it, with small changes near the bounds sometimes
+  rounding to the same displayed number. Speed and readiness do not change this
+  score. Exact missed cards reappear roughly five cards later when alternatives
+  exist. Filtering forms never resets their saved strength.
 - Per-card weakness is recency-weighted: misses fade over roughly two weeks
   and with consecutive correct answers, so cards missed long ago but reliable
-  now stop counting as weak. Card and lane weakness can boost a card within
-  steady-state selection by a bounded amount, without overriding lowest-skill
-  family steering, boosting untested families, or shortening SRS intervals.
+  now stop counting as weak. Card and lane weakness help choose words within
+  the lowest-strength eligible form, without overriding the visible form score
+  or shortening SRS intervals.
 - Missing godan te-form should boost related godan te-form cards, especially
   fresh or older words in that lane.
 - Practice does not expose or prioritize a due queue. SRS data may remain stored
   as an internal aid, but it does not frame the learner experience.
-- Practice should avoid repeating the same family or verb unless there are no
+- Practice should avoid repeating the same exact form or verb unless there are no
   good alternatives. Repeat the category plus subcategory pattern more than the
-  exact same word. Exception: when a family's best candidate is severely
-  weaker (a full skill band, 15+ points) than every alternative, it may repeat
+  exact same word. Exception: when a form's strength is severely
+  weaker (15+ points) than every alternative, it may repeat
   for up to three consecutive cards while still rotating words.
 
 ## Tools

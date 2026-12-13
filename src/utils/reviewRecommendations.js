@@ -277,8 +277,8 @@ function rushRecommendation(state, words, activeTool) {
       weakTypes.length || weakWordKeys.size ? 'Practice Rush misses' : 'Rush follow-up Practice',
     detail:
       weakTypes.length || weakWordKeys.size
-        ? 'Turn fast-drill misses into full recall scheduling.'
-        : 'A short Practice set for forms that appear in Rush.',
+        ? 'Bring fast-drill misses into steady Practice.'
+        : 'Practice the forms that appear in Rush.',
     wordKeys: filled.map(wordKey),
     typeIds,
     suggestedCount: suggestedCount(filled, typeIds, 10),

@@ -1,5 +1,6 @@
 import { defaultState, mergeState } from './storage.js';
-import { mergePracticePrefs } from './display.js';
+import { mergePracticePrefs } from './practicePrefs.js';
+import { defaultPracticeSelection, updateStatePracticeSelection } from './practiceSelection.js';
 import {
   isRecord,
   validateBackupContent,
@@ -7,6 +8,7 @@ import {
   validateSafeJson,
   validateSnapshotShape,
   validatePreservedSnapshot,
+  fillMissingSnapshotDefaults,
 } from './learnerStateValidation.js';
 
 export const BACKUP_FORMAT = 'jp-verb-srs';
@@ -50,16 +52,40 @@ export function buildBackup({
   wordLists = [],
   practicePrefs = {},
 }) {
+  // Current-schema storage admits missing optional fields. Export fills only
+  // absent supported defaults, then applies the stricter import checks. Known
+  // values must survive the restore normalizer exactly; invalid supplied values
+  // are never replaced with defaults to make an export pass.
+  validateLearnerState(state);
+  const template = defaultState();
+  const backupState = fillMissingSnapshotDefaults(state, template);
+  validateLearnerState(backupState, { allowMissingFields: false });
+  validateSnapshotShape(backupState, template);
+  validatePreservedSnapshot(backupState, mergeState(backupState));
+  // Preferences get the same absent-default and preservation guarantees as
+  // learner state. Validate supplied values before any normalizer can rewrite
+  // them, including unknown fields that must not silently disappear.
+  validateBackupContent({
+    state: backupState,
+    customVerbs,
+    customAdjectives,
+    wordLists,
+    practicePrefs,
+  });
+  const prefsTemplate = mergePracticePrefs({});
+  const backupPrefs = fillMissingSnapshotDefaults(practicePrefs, prefsTemplate);
+  validateSnapshotShape(backupPrefs, prefsTemplate, 'practicePrefs');
+  validatePreservedSnapshot(backupPrefs, mergePracticePrefs(backupPrefs), 'practicePrefs');
   return JSON.parse(
     JSON.stringify({
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
-      state,
+      state: backupState,
       customVerbs,
       customAdjectives,
       wordLists,
-      practicePrefs: mergePracticePrefs(practicePrefs),
+      practicePrefs: backupPrefs,
     }),
   );
 }
@@ -121,6 +147,21 @@ export function parseBackup(text) {
         `Version 42 did not export these areas: ${missing.map((key) => labels[key] || key).join(', ')}. They will start empty; this file cannot recover their earlier progress.`,
       );
       data.state = { ...defaultState(), ...data.state, schemaVersion: 4 };
+    }
+    const oldSelection = data.state.practiceSelection;
+    if (
+      isRecord(oldSelection) &&
+      (oldSelection.version === 1 ||
+        oldSelection.version === 2 ||
+        (oldSelection.version === undefined &&
+          (Array.isArray(oldSelection.selectedTopicIds) ||
+            Array.isArray(oldSelection.selectedCategoryIds))))
+    ) {
+      validateLearnerState(data.state);
+      data.state = updateStatePracticeSelection(data.state, defaultPracticeSelection());
+      warnings.push(
+        'This backup used the earlier form chooser. Practice starts with Verb basics selected.',
+      );
     }
     validateLearnerState(data.state, { allowMissingFields: false });
     validateSnapshotShape(data.state, defaultState());

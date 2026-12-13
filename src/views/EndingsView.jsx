@@ -14,9 +14,11 @@ import {
 import { filterWordsForStudyScope } from '../utils/vocabularyProgression.js';
 import { defaultState } from '../utils/storage.js';
 import { promptDisplay, formDisplay, shuffled } from '../utils/display.js';
+import { exerciseMeaningForWord } from '../utils/exerciseMeaning.js';
 import { callGemini, aiSystemFromPrefs, AI_COACH_SYSTEM } from '../utils/gemini.js';
 import { playPronunciation } from '../utils/speech.js';
 import { useApp } from '../state/AppStateContext.jsx';
+import { accuracyForTotals, evidenceLabelForTotals } from '../utils/practiceStats.js';
 import {
   ANSWER_OUTCOME,
   answerComparisonLabels,
@@ -46,6 +48,7 @@ export default function EndingsView() {
     state,
     setState,
     setTab,
+    openToolsTab,
     allVerbs: verbs,
     builtInWords,
     practicePrefs,
@@ -54,16 +57,23 @@ export default function EndingsView() {
   } = useApp();
   const drillVerbs = useMemo(
     () =>
-      filterWordsForStudyScope(verbs, { cards: state.cards }, practicePrefs, wordLists, {
-        builtInWords,
-      }).filter((v) => !isAdjective(v)),
-    [verbs, state.cards, practicePrefs, wordLists, builtInWords],
+      filterWordsForStudyScope(
+        verbs,
+        { cards: state.cards, reviewScope: state.reviewScope },
+        practicePrefs,
+        wordLists,
+        {
+          builtInWords,
+        },
+      ).filter((v) => !isAdjective(v)),
+    [verbs, state.cards, state.reviewScope, practicePrefs, wordLists, builtInWords],
   );
 
   const stats = state.onbin || defaultState().onbin;
   const registerStats = state.register || defaultState().register;
 
   const [target, setTarget] = useState('te-form');
+  const [showRuleCue, setShowRuleCue] = useState(true);
   const [current, setCurrent] = useState(null);
   const [result, setResult] = useState(null);
   const [hintChars, setHintChars] = useState(0);
@@ -102,7 +112,11 @@ export default function EndingsView() {
       setCurrent(null);
       return;
     }
-    const verb = shuffled(pool)[0];
+    const candidates =
+      current && pool.length > 1
+        ? pool.filter((v) => v.dict !== current.dict || v.group !== current.group)
+        : pool;
+    const verb = shuffled(candidates)[0];
 
     let newActiveMixTarget = null;
     let newActivePair = null;
@@ -133,14 +147,24 @@ export default function EndingsView() {
 
   if (!drillVerbs.length) {
     return (
-      <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-8 text-center text-stone-500">
-        <p className="mb-4">No verbs match the current filters.</p>
-        <button
-          onClick={() => setTab('settings')}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
-        >
-          Go to Settings
-        </button>
+      <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-8 text-center text-stone-600 dark:text-stone-400">
+        <p className="mb-4">No verbs match the current word filters.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => (openToolsTab ? openToolsTab('words') : setTab('tools'))}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition"
+          >
+            Manage words in Tools
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('practice')}
+            className="px-4 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 text-sm rounded-lg transition"
+          >
+            Open Practice
+          </button>
+        </div>
       </div>
     );
   }
@@ -210,9 +234,12 @@ export default function EndingsView() {
 
   // Stats header values — adapt to active mode family
   const displayStats = isRegisterMode ? registerStats : stats;
-  const displayAcc = displayStats.attempted
-    ? Math.round((displayStats.correct / displayStats.attempted) * 100)
-    : 0;
+  const displayAccuracy =
+    displayStats.attempted >= 3
+      ? `${accuracyForTotals(displayStats)}%`
+      : displayStats.attempted
+        ? evidenceLabelForTotals(displayStats)
+        : 'New';
   const displayPatternStats = isRegisterMode ? registerPatternStats : patternStats;
   const displayPatternLabel = isRegisterMode ? (activePair?.label ?? '—') : (pattern?.label ?? '—');
 
@@ -357,23 +384,34 @@ export default function EndingsView() {
                 <IconSpark className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                 Ending Lab
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-600 dark:text-stone-400">
                 {isRegisterMode
                   ? 'Register-switch drill — flip between plain and polite forms.'
                   : 'Rapid sound-change drill for て-form and plain past endings.'}
               </p>
+              {!isRegisterMode && (
+                <p className="mt-1 text-xs font-medium text-indigo-600 dark:text-indigo-300">
+                  {showRuleCue ? 'Rule-supported practice' : 'Recall mode'}
+                </p>
+              )}
             </div>
-            <div className="flex gap-1.5 flex-wrap justify-end">
+            <div
+              role="group"
+              aria-label="Ending Lab mode"
+              className="flex gap-1.5 flex-wrap justify-end"
+            >
               {MODE_BUTTONS.map((o) => (
                 <button
                   key={o.id}
+                  type="button"
+                  aria-pressed={target === o.id}
                   onClick={() => {
                     setTarget(o.id);
                     setCurrent(null);
                     setResult(null);
                   }}
                   lang={o.lang}
-                  className={`px-3 py-2 rounded-lg text-sm border transition ${
+                  className={`min-h-9 px-3 py-1.5 rounded-lg text-sm border transition ${
                     target === o.id
                       ? 'bg-stone-800 text-white border-stone-800 dark:bg-indigo-600 dark:text-white dark:border-indigo-600'
                       : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300'
@@ -418,19 +456,27 @@ export default function EndingsView() {
               />
             )}
 
-            <div className="mt-2 text-sm text-stone-500">{current.meaning}</div>
+            {practicePrefs.englishHints !== 'hidden' && (
+              <div className="mt-2 text-sm text-stone-600 dark:text-stone-400">
+                {exerciseMeaningForWord(current)}
+              </div>
+            )}
 
             {isRegisterMode ? (
               <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 px-3 py-1 text-xs text-stone-600 dark:text-stone-400">
                 <span>{activePair.label}</span>
-                <span className="text-stone-300 dark:text-stone-800">|</span>
+                <span className="text-stone-300 dark:text-stone-700">|</span>
                 <span>{effectiveTarget === 'masu' ? 'plain → polite' : 'polite → plain'}</span>
               </div>
-            ) : (
+            ) : showRuleCue || result ? (
               <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 px-3 py-1 text-xs text-stone-600 dark:text-stone-400">
                 <span>{pattern.label}</span>
-                <span className="text-stone-300 dark:text-stone-800">|</span>
+                <span className="text-stone-300 dark:text-stone-700">|</span>
                 <span>{pattern.cue}</span>
+              </div>
+            ) : (
+              <div className="mt-3 text-xs text-stone-600 dark:text-stone-400">
+                Rule cue hidden — recall from the ending.
               </div>
             )}
           </div>
@@ -441,6 +487,7 @@ export default function EndingsView() {
               {registerChoices.map((form) => (
                 <button
                   key={form}
+                  type="button"
                   onClick={() => choose(form)}
                   disabled={!!result}
                   lang="ja"
@@ -461,6 +508,7 @@ export default function EndingsView() {
               {onbinChoices.map((c) => (
                 <button
                   key={c}
+                  type="button"
                   onClick={() => choose(c)}
                   disabled={!!result}
                   lang="ja"
@@ -478,30 +526,47 @@ export default function EndingsView() {
             </div>
           )}
 
-          {/* Hint / AI button row */}
+          {/* Hint / Rule cue / AI button row */}
           <div className="mt-4 flex flex-wrap gap-2">
             {!isRegisterMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hintChars + 1 >= expected.length) {
+                      revealAll();
+                    } else {
+                      setHintChars(hintChars + 1);
+                    }
+                  }}
+                  disabled={hintChars >= expected.length || !!result}
+                  className="px-3 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 disabled:opacity-40 rounded-lg text-sm transition"
+                >
+                  {hintChars + 1 >= expected.length ? 'Reveal answer' : 'Hint kana'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showRuleCue}
+                  onClick={() => setShowRuleCue((prev) => !prev)}
+                  className={`px-3 py-2 border rounded-lg text-sm transition ${
+                    showRuleCue
+                      ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/35 dark:text-indigo-300'
+                      : 'border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                  }`}
+                >
+                  Rule cue {showRuleCue ? 'on' : 'off'}
+                </button>
+              </>
+            )}
+            {geminiKey && (
               <button
-                onClick={() => {
-                  if (hintChars + 1 >= expected.length) {
-                    revealAll();
-                  } else {
-                    setHintChars(hintChars + 1);
-                  }
-                }}
-                disabled={hintChars >= expected.length || !!result}
-                className="px-3 py-2 border border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300 disabled:opacity-40 rounded-lg text-sm transition"
+                type="button"
+                onClick={generateMnemonic}
+                className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm transition"
               >
-                Hint kana
+                {aiLoading ? 'Cancel' : 'AI memory hook'}
               </button>
             )}
-            <button
-              onClick={generateMnemonic}
-              disabled={!geminiKey}
-              className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-sm transition"
-            >
-              {aiLoading ? 'Cancel' : 'AI memory hook'}
-            </button>
           </div>
 
           {/* Hint display (te/ta only) */}
@@ -600,6 +665,7 @@ export default function EndingsView() {
           {result && (
             <StickyAction pad="-mx-5 px-5" className="mt-4">
               <button
+                type="button"
                 onClick={() => next()}
                 autoFocus
                 className="w-full py-2.5 bg-stone-800 hover:bg-stone-900 dark:bg-stone-200 dark:hover:bg-stone-100 text-white dark:text-stone-900 rounded-xl font-medium shadow-lg transition"
@@ -610,9 +676,9 @@ export default function EndingsView() {
           )}
         </div>
 
-        {/* Sidebar — adapts per mode family */}
+        {/* Sidebar — adapts to the active card's mode family */}
         <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-5">
-          {isRegisterMode || target === 'mix' ? (
+          {isRegisterMode ? (
             <>
               <h3 className="font-medium mb-3 text-stone-950 dark:text-stone-50">Register map</h3>
               <div className="space-y-2">
@@ -628,11 +694,22 @@ export default function EndingsView() {
                         <span className="font-medium text-sm text-stone-800 dark:text-stone-200">
                           {p.label}
                         </span>
-                        <span className="text-xs text-stone-500">
-                          {s.correct || 0}/{s.attempted || 0}
+                        <span className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
+                          {s.correct || 0} right / {s.attempted || 0}{' '}
+                          {s.attempted === 1 ? 'attempt' : 'attempts'}
                         </span>
                       </div>
-                      <div className="mt-1 h-1.5 bg-stone-100 dark:bg-stone-950 rounded-full overflow-hidden">
+                      <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
+                        {s.attempted < 3 ? (s.attempted ? evidenceLabelForTotals(s) : 'New') : ''}
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-label={`${p.label} accuracy`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={pctVal}
+                        className="mt-1 h-1.5 bg-stone-100 dark:bg-stone-950 rounded-full overflow-hidden"
+                      >
                         <div className="h-full bg-indigo-500" style={{ width: pctVal + '%' }} />
                       </div>
                     </div>
@@ -656,14 +733,25 @@ export default function EndingsView() {
                         <span className="font-medium text-sm text-stone-800 dark:text-stone-200">
                           {p.label}
                         </span>
-                        <span className="text-xs text-stone-500">
-                          {s.correct || 0}/{s.attempted || 0}
+                        <span className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
+                          {s.correct || 0} right / {s.attempted || 0}{' '}
+                          {s.attempted === 1 ? 'attempt' : 'attempts'}
                         </span>
                       </div>
-                      <div className="mt-1 h-1.5 bg-stone-100 dark:bg-stone-950 rounded-full overflow-hidden">
+                      <div
+                        role="progressbar"
+                        aria-label={`${p.label} accuracy`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={pctVal}
+                        className="mt-1 h-1.5 bg-stone-100 dark:bg-stone-950 rounded-full overflow-hidden"
+                      >
                         <div className="h-full bg-indigo-500" style={{ width: pctVal + '%' }} />
                       </div>
-                      <div className="mt-1 text-xs text-stone-500">{p.cue}</div>
+                      <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">{p.cue}</div>
+                      <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
+                        {s.attempted < 3 ? (s.attempted ? evidenceLabelForTotals(s) : 'New') : ''}
+                      </div>
                     </div>
                   );
                 })}
@@ -673,36 +761,47 @@ export default function EndingsView() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ending Lab results">
-        <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
-          <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-            {displayStats.correct || 0}/{displayStats.attempted || 0}
+      <section aria-label="Ending Lab results" className="space-y-2">
+        {!isRegisterMode && (
+          <p className="text-xs font-medium text-indigo-600 dark:text-indigo-300">
+            {showRuleCue
+              ? 'Rule-supported practice · the current exercise shows its rule.'
+              : 'Recall mode · rule cues stay hidden until you answer.'}
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
+            <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+              {displayStats.correct || 0}/{displayStats.attempted || 0}
+            </div>
+            <div className="text-xs text-stone-600 dark:text-stone-400">
+              {displayStats.attempted || 0} {displayStats.attempted === 1 ? 'attempt' : 'attempts'}
+            </div>
           </div>
-          <div className="text-xs text-stone-500">Accuracy</div>
+          <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
+            <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+              {displayAccuracy}
+            </div>
+            <div className="text-xs text-stone-600 dark:text-stone-400">Overall</div>
+          </div>
+          <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
+            <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50">
+              {displayStats.streak || 0}
+            </div>
+            <div className="text-xs text-stone-600 dark:text-stone-400">Streak</div>
+          </div>
+          <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
+            <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50 text-ellipsis overflow-hidden whitespace-nowrap">
+              {displayPatternStats
+                ? `${displayPatternStats.correct || 0}/${displayPatternStats.attempted || 0}`
+                : '—'}
+            </div>
+            <div className="text-xs text-stone-600 dark:text-stone-400 text-ellipsis overflow-hidden whitespace-nowrap">
+              {displayPatternLabel}
+            </div>
+          </div>
         </div>
-        <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
-          <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-            {displayAcc}%
-          </div>
-          <div className="text-xs text-stone-500">Overall</div>
-        </div>
-        <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
-          <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50">
-            {displayStats.streak || 0}
-          </div>
-          <div className="text-xs text-stone-500">Streak</div>
-        </div>
-        <div className="bg-white dark:bg-stone-900 rounded-xl border border-stone-200 dark:border-stone-800 p-4">
-          <div className="text-2xl font-semibold tabular-nums text-stone-900 dark:text-stone-50 text-ellipsis overflow-hidden whitespace-nowrap">
-            {displayPatternStats
-              ? `${displayPatternStats.correct || 0}/${displayPatternStats.attempted || 0}`
-              : '—'}
-          </div>
-          <div className="text-xs text-stone-500 text-ellipsis overflow-hidden whitespace-nowrap">
-            {displayPatternLabel}
-          </div>
-        </div>
-      </div>
+      </section>
     </div>
   );
 }

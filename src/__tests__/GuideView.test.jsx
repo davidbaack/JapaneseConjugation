@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mockedApp = vi.hoisted(() => ({ value: null }));
@@ -65,7 +65,7 @@ function renderGuide(enabledTypes = ['plain-negative', 'plain-past']) {
 
 describe('Guide step result copy', () => {
   it('shows the learner and expected values for a missed step', () => {
-    render(
+    const { container } = render(
       <StepResult
         step={{
           id: 'answer',
@@ -78,8 +78,8 @@ describe('Guide step result copy', () => {
       />,
     );
 
-    expect(screen.getByText('Your answer: かえない')).toBeTruthy();
-    expect(screen.getByText('Correct answer: かえらない')).toBeTruthy();
+    expect(container.textContent).toContain('Your answer: かえない');
+    expect(container.textContent).toContain('Correct answer: かえらない');
   });
 
   it('labels a correct assisted step as completed with help', () => {
@@ -126,8 +126,11 @@ describe('Guide gated walkthrough', () => {
     fireEvent.change(plainForm, { target: { value: 'taberu' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check plain form' }));
 
-    expect(screen.getByText('Your answer: taberu')).toBeTruthy();
-    expect(screen.getByText('Correct answer: \u5bdd\u308b')).toBeTruthy();
+    const feedback = screen
+      .getAllByRole('status')
+      .find((node) => node.textContent?.includes('Correct answer:'));
+    expect(feedback?.textContent).toContain('Your answer: たべる');
+    expect(feedback?.textContent).toContain('Correct answer: \u5bdd\u308b');
     expect(screen.getByRole('button', { name: /^2\. Group/ }).disabled).toBe(true);
     expect(screen.getByLabelText('Plain form').value).toBe('');
 
@@ -139,7 +142,7 @@ describe('Guide gated walkthrough', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check correction' }));
 
     expect(screen.getByText(/Correction complete/)).toBeTruthy();
-    expect(screen.getByText('Your answer: taberu')).toBeTruthy();
+    expect(within(feedback).getByText('たべる')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^2\. Group/ }).disabled).toBe(true);
     await waitFor(() =>
       expect(document.activeElement).toBe(
@@ -161,8 +164,11 @@ describe('Guide gated walkthrough', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'godan / u-verb' }));
     fireEvent.click(screen.getByRole('button', { name: 'Check group' }));
-    expect(screen.getByText(/Your answer: godan/)).toBeTruthy();
-    expect(screen.getByText(/Correct answer: ichidan/)).toBeTruthy();
+    const groupFeedback = screen
+      .getAllByRole('status')
+      .find((node) => node.textContent?.includes('Correct answer:'));
+    expect(groupFeedback?.textContent).toContain('godan / u-verb');
+    expect(groupFeedback?.textContent).toContain('ichidan / ru-verb');
 
     fireEvent.click(screen.getByRole('button', { name: 'ichidan / ru-verb' }));
     fireEvent.click(screen.getByRole('button', { name: 'Check correction' }));
@@ -194,20 +200,36 @@ describe('Guide gated walkthrough', () => {
     expect(setState.mock.calls[0][0](recorded)).toBe(recorded);
   });
 
-  it('makes Skip reveal the answer and require an active correction', async () => {
-    renderFocusedGuide();
+  it('makes Reveal show the answer, record a miss, and require an active correction', async () => {
+    const { setState, state } = renderFocusedGuide();
     await screen.findByLabelText('Plain form');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skip plain form step' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal plain form step' }));
 
-    expect(screen.getByText('Answer revealed. Correct it to continue.')).toBeTruthy();
-    expect(screen.getByText('Correct answer: \u5bdd\u308b')).toBeTruthy();
+    expect(screen.getByText('Answer revealed. Enter it below to continue.')).toBeTruthy();
+    const revealFeedback = screen
+      .getAllByRole('status')
+      .find((node) => node.textContent?.includes('Correct answer:'));
+    expect(revealFeedback?.textContent).toContain('Correct answer: \u5bdd\u308b');
     expect(screen.getByRole('button', { name: /^2\. Group/ }).disabled).toBe(true);
 
     fireEvent.change(screen.getByLabelText('Plain form'), { target: { value: 'neru' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check correction' }));
     expect(screen.getByText(/Answer copied/)).toBeTruthy();
-    expect(screen.getByText('Completed with help.')).toBeTruthy();
+    expect(screen.getByText('Answer revealed — recorded as missed.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ichidan / ru-verb' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to answer' }));
+    fireEvent.change(screen.getByLabelText('Final conjugation'), { target: { value: 'nenai' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish card' }));
+
+    const recorded = setState.mock.calls[0][0](state);
+    expect(recorded.guide.correct).toBe(0);
+    expect(recorded.guide.byStep.base.correct).toBe(0);
+    expect(recorded.practiceStats.recent[0].correct).toBe(false);
   });
 });
 
@@ -255,6 +277,8 @@ describe('Focused Guide banner', () => {
 
     expect(screen.getByLabelText('Practice miss comparison')).toBeTruthy();
     expect(screen.getByText('nemasu')).toBeTruthy();
+    expect(screen.queryByText('\u5bdd\u306a\u3044')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Peek' }));
     expect(screen.getByText('\u5bdd\u306a\u3044')).toBeTruthy();
 
     rerender(

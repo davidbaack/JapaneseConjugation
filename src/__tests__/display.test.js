@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   englishForForm,
-  exerciseEnglishForForm,
-  exerciseMeaningForWord,
   editDistance,
   normalizeJapaneseText,
   typoGuardForAnswer,
@@ -12,16 +10,19 @@ import {
   pastParticiple,
   simplePast,
   thirdPerson,
-  resolveDisplayScripts,
   answerPhaseTaskDetails,
-  autoAdvanceAnswerFormKey,
-  mergePracticePrefs,
   makeChoices,
   makeReverseChoices,
   normalizeSentenceBlankForTarget,
-  resolveAutoAdvanceCorrect,
   spokenAnswerResult,
 } from '../utils/display.js';
+import {
+  resolveDisplayScripts,
+  autoAdvanceAnswerFormKey,
+  mergePracticePrefs,
+  resolveAutoAdvanceCorrect,
+} from '../utils/practicePrefs.js';
+import { exerciseEnglishForForm, exerciseMeaningForWord } from '../utils/exerciseMeaning.js';
 import {
   compatibleTypes,
   conjugateItem,
@@ -249,7 +250,13 @@ describe('englishForForm', () => {
     expect(englishForForm(TABERU, 'plain-negative')).toBe('do not eat');
     expect(englishForForm(TABERU, 'polite-present')).toBe('eat (polite)');
     expect(englishForForm(TABERU, 'polite-past')).toBe('ate (polite)');
-    expect(englishForForm(TABERU, 'conditional-tara')).toBe('if/when someone ate');
+    expect(englishForForm(TABERU, 'conditional-tara')).toBe('if/when someone eats');
+    expect(englishForForm({ meaning: 'to do', group: 'suru' }, 'conditional-tara')).toBe(
+      'if/when someone does',
+    );
+    expect(englishForForm(TABERU, 'negative-conditional-tara')).toBe(
+      'if/when someone does not eat',
+    );
     expect(englishForForm(TABERU, 'te-form')).toBe('eat and... / eat for a helper pattern');
     expect(englishForForm(TABERU, 'desiderative')).toBe('want to eat');
     expect(englishForForm(TABERU, 'obligation')).toBe('must eat');
@@ -268,7 +275,7 @@ describe('englishForForm', () => {
     expect(englishForForm(miru, 'plain-past')).toBe('saw / watched');
     expect(englishForForm(miru, 'polite-past')).toBe('saw / watched (polite)');
     expect(englishForForm(miru, 'conditional-tara')).toBe(
-      'if/when someone saw / if/when someone watched',
+      'if/when someone sees / if/when someone watches',
     );
   });
 
@@ -309,6 +316,46 @@ describe('englishForForm', () => {
 });
 
 describe('exercise English glosses', () => {
+  it.each([
+    ['好き', 'すき', 'liking, fondness, love', 'liked', 'like', 'liked'],
+    ['嫌い', 'きらい', 'dislike', 'disliked', 'dislike', 'disliked'],
+  ])(
+    'keeps %s preference wording coherent across exercise forms',
+    (dict, reading, meaning, exerciseMeaning, action, past) => {
+      const word = Object.freeze({
+        dict,
+        reading,
+        meaning,
+        exerciseMeaning,
+        group: 'na-adjective',
+      });
+      expect(exerciseMeaningForWord(word)).toBe(`${action} (something)`);
+      expect(exerciseEnglishForForm(word, 'adj-plain-past')).toBe(`${past} (something)`);
+      expect(exerciseEnglishForForm(word, 'adj-plain-negative')).toBe(
+        `do not ${action} (something)`,
+      );
+      expect(exerciseEnglishForForm(word, 'adj-polite-past-negative')).toBe(
+        `did not ${action} (something) (polite)`,
+      );
+      expect(exerciseEnglishForForm(word, 'adj-sou')).toBe(`seems to ${action} (something)`);
+      expect(exerciseEnglishForForm(word, 'adj-naru')).toBe(`comes to ${action} (something)`);
+      expect(exerciseEnglishForForm(word, 'adj-attributive')).toBe(`a ${past} …`);
+      expect(exerciseEnglishForForm(word, 'adj-adverb')).toContain('meaning depends on context');
+      expect(englishForForm(word, null)).toBe(meaning);
+      expect(word.exerciseMeaning).toBe(exerciseMeaning);
+    },
+  );
+
+  it('does not rewrite custom senses, readings, or grammatical identities', () => {
+    const word = { dict: '好き', reading: 'すき', meaning: 'popular', group: 'na-adjective' };
+    expect(exerciseEnglishForForm(word, 'adj-sou')).toBe('looks popular');
+    expect(
+      exerciseEnglishForForm({ ...word, meaning: 'liked', exerciseMeaning: 'popular' }, 'adj-sou'),
+    ).toBe('looks popular');
+    expect(exerciseMeaningForWord({ ...word, meaning: 'liked', reading: 'べつ' })).toBe('liked');
+    expect(exerciseMeaningForWord({ ...word, meaning: 'liked', group: 'godan' })).toBe('liked');
+  });
+
   it('prefers a curated exercise meaning without changing the reference meaning', () => {
     const suru = {
       dict: 'する',

@@ -17,11 +17,11 @@ describe('t', () => {
   });
 
   it('interpolates {placeholders}', () => {
-    expect(t('header.goalStreak', { days: 7 })).toBe('7 day goal streak');
+    expect(t('progress.attempts', { correct: 5, attempted: 7 })).toBe('5 right / 7 attempts');
   });
 
   it('leaves unknown placeholders intact', () => {
-    expect(t('header.today', { count: 2 })).toBe('2/{goal} today');
+    expect(t('progress.topics', { count: 2 })).toBe('2 of {total} topics');
   });
 
   it('falls back to the key itself when the string is missing', () => {

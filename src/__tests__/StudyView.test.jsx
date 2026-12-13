@@ -8,10 +8,13 @@ import { STARTER_ADJECTIVES, STARTER_VERBS } from '../data/starterWords.js';
 import { conjugateItem, surfaceFormFor, wordKey } from '../utils/conjugator.js';
 import { englishForForm } from '../utils/display.js';
 import { cardIdFor, defaultState } from '../utils/storage.js';
+import * as practiceStorage from '../utils/storage.js';
+import { practiceSelectionForTypeIds } from '../utils/practiceSelection.js';
 import { clearSentenceCorpusCache } from '../utils/sentenceCorpus.js';
 import { buildReadinessFamilyRows } from '../utils/readiness.js';
 import { recordPracticeAnswer } from '../utils/practiceStats.js';
 import { applyGuideAttemptToState } from '../utils/guidePractice.js';
+import { SENTENCE_REQUEST_TIMEOUT_MS } from '../utils/sentenceDeadline.js';
 
 const mockedApp = vi.hoisted(() => ({ value: null }));
 const mockedSpeech = vi.hoisted(() => ({ playPronunciation: vi.fn() }));
@@ -138,10 +141,8 @@ function expectElementBefore(first, second) {
   ).toBe(true);
 }
 
-function openPracticeRunSettings() {
-  const summary = screen.getByText('Answer settings');
-  fireEvent.click(summary);
-  return within(summary.closest('details'));
+function getPracticeAnswerSettings() {
+  return within(screen.getByRole('region', { name: 'Answer settings' }));
 }
 
 async function clickTopReviewNext() {
@@ -293,6 +294,41 @@ describe('RunAnswerReveal next action', () => {
 });
 
 describe('StudyView continuous Practice startup', () => {
+  it('counts repeated card IDs across exercises, once per displayed exercise', async () => {
+    const type = 'potential';
+    const [first, second] = STARTER_VERBS;
+    const state = { ...defaultState(), enabledTypes: [type] };
+    persistStudyCard(first, type);
+    mockedApp.value = makeApp({ state, allWords: [first, second] });
+    const view = render(<StudyView />);
+    await waitForPracticeCard();
+
+    const firstCard = practiceStorage.buildFocusCard(state, first, type);
+    const secondCard = practiceStorage.buildFocusCard(state, second, type);
+    const select = vi.spyOn(practiceStorage, 'selectNext');
+    select.mockReturnValueOnce(secondCard).mockReturnValueOnce(firstCard);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Skip', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
+      await act(async () => vi.advanceTimersByTimeAsync(40));
+
+      const history = [firstCard.id, secondCard.id, firstCard.id];
+      expect(select).toHaveBeenCalledTimes(3);
+      expect(select.mock.lastCall[6].recentCardIds).toEqual(history);
+
+      mockedApp.value = { ...mockedApp.value, state: { ...state } };
+      view.rerender(<StudyView />);
+      await act(async () => vi.advanceTimersByTimeAsync(40));
+      expect(select).toHaveBeenCalledTimes(4);
+      expect(select.mock.lastCall[6].recentCardIds).toEqual(history);
+    } finally {
+      vi.useRealTimers();
+      select.mockRestore();
+    }
+  });
+
   it('opens continuous Practice for signed-in learners', async () => {
     const app = makeApp();
     mockedApp.value = app;
@@ -300,10 +336,9 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     expect(await waitForPracticeCard()).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Practice selection' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Core forms' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose forms' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Practice categories' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Practice quick filters' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Practice quick filters' })).toBeNull();
     expect(screen.queryByText('Change', { exact: true })).toBeNull();
     expect(screen.queryByText(/Mixed practice/)).toBeNull();
     expect(screen.queryByText('Practice run')).toBeNull();
@@ -311,6 +346,12 @@ describe('StudyView continuous Practice startup', () => {
       screen.getByRole('button', { name: 'Check (Enter)' }).closest('[data-action-dock="true"]'),
     ).toBeTruthy();
     expect(screen.getByText('Answer settings')).toBeTruthy();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Form strength' })).getAllByRole(
+        'checkbox',
+        { checked: true },
+      ),
+    ).toHaveLength(app.state.practiceSelection.selectedCategoryIds.length);
   });
 
   it('opens continuous Practice while signed out', async () => {
@@ -322,7 +363,7 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     expect(await waitForPracticeCard()).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Practice selection' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Form strength' })).toBeTruthy();
     expect(screen.queryByText('Practice run')).toBeNull();
   });
 
@@ -346,7 +387,7 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     const answerInput = await waitForPracticeCard();
-    const selector = screen.getByRole('region', { name: 'Practice selection' });
+    const selector = screen.getByRole('complementary', { name: 'Form strength' });
     expectElementBefore(selector, answerInput);
   });
 
@@ -363,7 +404,7 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     await waitForPracticeCard();
-    const settings = openPracticeRunSettings();
+    const settings = getPracticeAnswerSettings();
     const answerStyle = within(settings.getByRole('group', { name: 'Answer style' }));
     expect(answerStyle.getByRole('button', { name: 'Type' }).getAttribute('aria-pressed')).toBe(
       'true',
@@ -937,6 +978,50 @@ describe('StudyView continuous Practice startup', () => {
     expect(mockedApp.value.setPracticePrefs).not.toHaveBeenCalled();
   });
 
+  it('releases a stalled sentence entry so a later exact retry can load context', async () => {
+    vi.useFakeTimers();
+    const target = STARTER_VERBS[0];
+    const type = 'plain-past';
+    mockedSentences.bundled
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue(approvedSentenceEntry(target, type));
+    mockedApp.value = makeApp({
+      state: { ...defaultState(), enabledTypes: [type] },
+      allWords: [target],
+      studyFocus: { word: target, type },
+      practicePrefs: { ...DEFAULT_PREFS, sentenceMode: true },
+    });
+    render(<StudyView />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    const input = screen.getByPlaceholderText(/Type romaji or kana/i);
+    fireEvent.change(input, { target: { value: 'a' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SENTENCE_REQUEST_TIMEOUT_MS);
+    });
+    expect(document.querySelector('[data-sentence-mode]')).toBeNull();
+    expect(input.value).toBe('あ');
+    expect(mockedApp.value.state.session.reviewed).toBe(0);
+    expect(mockedSentences.tailored).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mockedSentences.bundled).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40);
+    });
+    expect(mockedSentences.bundled).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-sentence-mode]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next card' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('[______]');
+  });
+
   it('continues a custom word exercise without reviewed context or recording a result', async () => {
     const target = { dict: '試す', reading: 'ためす', meaning: 'to try', group: 'godan' };
     mockedApp.value = makeApp({
@@ -1015,61 +1100,70 @@ describe('StudyView continuous Practice startup', () => {
     });
   });
 
-  it('refreshes expired entries for exact retries while keeping the active sentence frozen', async () => {
-    vi.useFakeTimers();
-    const target = STARTER_VERBS[0];
-    const type = 'plain-past';
-    mockedSentences.bundled.mockResolvedValue(approvedSentenceEntry(target, type));
-    mockedApp.value = makeApp({
-      state: { ...defaultState(), enabledTypes: [type] },
-      allWords: [target],
-      studyFocus: { word: target, type },
-      practicePrefs: { ...DEFAULT_PREFS, sentenceMode: true },
-    });
+  it.each(['bundled', 'tailored'])(
+    'refreshes expired %s entries while keeping the active sentence frozen',
+    async (loader) => {
+      vi.useFakeTimers();
+      const target = STARTER_VERBS[0];
+      const type = 'plain-past';
+      const loadEntry = mockedSentences[loader];
+      const freshness = loader === 'tailored' ? 10_000 : 60_000;
+      loadEntry.mockResolvedValue({
+        ...approvedSentenceEntry(target, type),
+        ...(loader === 'tailored' ? { source: 'db', revalidateAfter: Date.now() + freshness } : {}),
+      });
+      mockedApp.value = makeApp({
+        state: { ...defaultState(), enabledTypes: [type] },
+        allWords: [target],
+        studyFocus: { word: target, type },
+        practicePrefs: { ...DEFAULT_PREFS, sentenceMode: true },
+      });
 
-    render(<StudyView />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('昼');
-    expect(mockedSentences.bundled).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(59_999);
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Next card' }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(mockedSentences.bundled).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('[______]');
+      render(<StudyView />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(document.querySelector('[data-sentence-mode]').textContent).toContain('昼');
+      expect(loadEntry).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(freshness - 1);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Next card' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(loadEntry).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[data-sentence-mode]').textContent).toContain('[______]');
 
-    mockedSentences.bundled.mockResolvedValue(
-      approvedSentenceEntry(target, type, '夜に{w}。', 'I ate at night.'),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2);
-    });
-    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('昼');
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(mockedSentences.bundled).toHaveBeenCalledTimes(2);
-    // Prefetch refreshed the cache, while review keeps the original sentence.
-    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('昼');
-    expect(document.querySelector('[data-sentence-mode]').textContent).not.toContain('夜');
-    fireEvent.click(screen.getByRole('button', { name: 'Next card' }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('夜');
-    expect(document.querySelector('[data-sentence-mode]').textContent).toContain('[______]');
-    expect(mockedSentences.bundled).toHaveBeenCalledTimes(2);
-  });
+      loadEntry.mockResolvedValue({
+        ...approvedSentenceEntry(target, type, '夜に{w}。', 'I ate at night.'),
+        ...(loader === 'tailored' ? { source: 'db', revalidateAfter: Date.now() + freshness } : {}),
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2);
+      });
+      expect(document.querySelector('[data-sentence-mode]').textContent).toContain('昼');
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal', exact: true }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
+      expect(loadEntry).toHaveBeenCalledTimes(2);
+      // Prefetch refreshed the cache, while review keeps the original sentence.
+      expect(document.querySelector('[data-sentence-mode]').textContent).toContain('昼');
+      expect(document.querySelector('[data-sentence-mode]').textContent).not.toContain('夜');
+      fireEvent.click(screen.getByRole('button', { name: 'Next card' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(document.querySelector('[data-sentence-mode]').textContent).toContain('夜');
+      expect(document.querySelector('[data-sentence-mode]').textContent).toContain('[______]');
+      expect(loadEntry).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('hides and replays reviewed listening context on an exact-word/form retry', async () => {
     vi.stubGlobal('speechSynthesis', {
@@ -1099,6 +1193,47 @@ describe('StudyView continuous Practice startup', () => {
     await waitFor(() => expect(mockedSpeech.playPronunciation).toHaveBeenCalledTimes(2));
     expect(mockedSentences.bundled).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['before the second frame', 'while preparation is queued', 'after preparation'])(
+    'selects exactly once when Next is pressed %s',
+    async (timing) => {
+      const target = STARTER_VERBS[0];
+      const type = 'plain-past';
+      persistStudyCard(target, type);
+      mockedApp.value = makeApp({
+        state: { ...defaultState(), enabledTypes: [type] },
+        allWords: [target, STARTER_VERBS[1]],
+        practicePrefs: { ...DEFAULT_PREFS, kanaAssist: 'off' },
+      });
+      render(<StudyView />);
+      const input = await waitForPracticeCard();
+      vi.useFakeTimers();
+      const select = vi.spyOn(practiceStorage, 'selectNext');
+      try {
+        fireEvent.change(input, { target: { value: conjugateItem(target, type) } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        const next = screen.getByRole('button', { name: 'Next card' });
+        expect(select).not.toHaveBeenCalled();
+        act(() => vi.advanceTimersToNextFrame());
+        expect(select).not.toHaveBeenCalled();
+        if (timing !== 'before the second frame') {
+          act(() => vi.advanceTimersToNextFrame());
+          expect(select).not.toHaveBeenCalled();
+        }
+        if (timing === 'after preparation') {
+          act(() => vi.advanceTimersByTime(1));
+          expect(select).toHaveBeenCalledTimes(1);
+        }
+        fireEvent.click(next);
+        expect(screen.getByPlaceholderText(/Type romaji or kana/i)).toBeTruthy();
+        expect(select).toHaveBeenCalledTimes(1);
+        act(() => vi.advanceTimersByTime(50));
+        expect(select).toHaveBeenCalledTimes(1);
+      } finally {
+        select.mockRestore();
+      }
+    },
+  );
 
   it('keeps a reviewed listening sentence hidden until Show text and plays it once', async () => {
     vi.stubGlobal('speechSynthesis', {
@@ -1213,6 +1348,156 @@ describe('StudyView continuous Practice startup', () => {
     const readinessRows = buildReadinessFamilyRows(nextState);
     const sourceFamily = readinessRows.find((row) => (row.typeIds || []).includes(sourceType));
     expect(sourceFamily.cells.recognition.attempted).toBe(1);
+  });
+
+  it('keeps a missed reading source pending until that exact prompt is corrected', async () => {
+    const target = STARTER_VERBS[0];
+    const types = ['plain-past', 'te-form'];
+    const dictionaryId = cardIdFor(target, 'dictionary');
+    persistStudyCard(target, 'dictionary', { sourceType: 'plain-past' });
+    const app = makeApp({
+      state: {
+        ...defaultState(),
+        enabledTypes: types,
+        practiceSelection: practiceSelectionForTypeIds(types),
+      },
+      allWords: [target],
+      practicePrefs: {
+        ...DEFAULT_PREFS,
+        reviewStyle: 'reading',
+        kanaAssist: 'off',
+        autoAdvanceCorrect: false,
+        autoAdvanceCorrectUserSet: true,
+        autoAiExplainErrors: false,
+      },
+    });
+    function LivePractice() {
+      const [learnerState, updateState] = useState(app.state);
+      mockedApp.value = { ...app, state: learnerState, setState: updateState };
+      return <StudyView />;
+    }
+    render(<LivePractice />);
+    async function answerReading(value, reviewed) {
+      const input = await screen.findByPlaceholderText(/Type dictionary form/i);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+      await waitFor(() => expect(mockedApp.value.state.session.reviewed).toBe(reviewed));
+    }
+    async function nextSource(type) {
+      fireEvent.click(screen.getByRole('button', { name: 'Next card', exact: true }));
+      await waitFor(() =>
+        expect(JSON.parse(sessionStorage.getItem('jp-study-current')).sourceType).toBe(type),
+      );
+    }
+    await answerReading('zzz', 1);
+    const pendingRetry = [...mockedApp.value.state.retryQueue];
+    expect(pendingRetry).toHaveLength(1);
+    expect(mockedApp.value.state.mistakes[0]).toMatchObject({
+      promptType: 'plain-past',
+      resolved: false,
+    });
+    await nextSource('te-form');
+    await answerReading(target.reading, 2);
+    expect(mockedApp.value.state.retryQueue).toEqual(pendingRetry);
+    expect(mockedApp.value.state.mistakes[0].resolved).toBe(false);
+    await nextSource('plain-past');
+    await answerReading(target.reading, 3);
+    expect(mockedApp.value.state.retryQueue).toEqual([]);
+    expect(mockedApp.value.state.mistakes[0].resolved).toBe(true);
+    expect(mockedApp.value.state.cards[dictionaryId]).toMatchObject({
+      correct: 2,
+      incorrect: 1,
+      sourceTypeStats: {
+        'plain-past': { correct: 1, incorrect: 1 },
+        'te-form': { correct: 1, incorrect: 0 },
+      },
+    });
+  });
+
+  it.each([true, false])(
+    'updates the visible meter once after a graded answer (%s)',
+    async (correct) => {
+      const target = STARTER_VERBS[0];
+      const type = 'plain-past';
+      persistStudyCard(target, type);
+      const app = makeApp({
+        state: { ...defaultState(), enabledTypes: [type] },
+        allWords: [target],
+      });
+      function LivePractice() {
+        const [learnerState, updateState] = useState(app.state);
+        mockedApp.value = { ...app, state: learnerState, setState: updateState };
+        return <StudyView />;
+      }
+      render(<LivePractice />);
+      const input = await waitForPracticeCard();
+      const meter = screen.getByRole('meter', { name: 'Verb basics' });
+      const before = Number(meter.getAttribute('aria-valuenow'));
+      fireEvent.change(input, { target: { value: correct ? conjugateItem(target, type) : 'zzz' } });
+      if (!correct) fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+      const panel = within(screen.getByRole('complementary', { name: 'Form strength' }));
+      await waitFor(() =>
+        expect(panel.getByRole('status', { name: 'Strength update' }).textContent).toContain(
+          correct ? 'increased' : 'decreased',
+        ),
+      );
+      const after = Number(meter.getAttribute('aria-valuenow'));
+      if (correct) expect(after).toBeGreaterThan(before);
+      else expect(after).toBeLessThan(before);
+      expect(mockedApp.value.state.practiceStats.byType[type].attempted).toBe(1);
+      expect(panel.getByText('First attempt')).toBeTruthy();
+    },
+  );
+
+  it('restores an eligible saved reading source before checking the active forms', async () => {
+    const target = STARTER_VERBS[5];
+    persistStudyCard(target, 'dictionary', { sourceType: 'te-form' });
+    mockedApp.value = makeApp({
+      state: { ...defaultState(), enabledTypes: ['te-form'] },
+      allWords: [STARTER_VERBS[0], target],
+      practicePrefs: { ...DEFAULT_PREFS, reviewStyle: 'reading' },
+    });
+    render(<StudyView />);
+    await screen.findByPlaceholderText(/Type dictionary form/i);
+    const restored = JSON.parse(sessionStorage.getItem('jp-study-current'));
+    expect(restored.dict).toBe(target.dict);
+    expect(restored.sourceType).toBe('te-form');
+    expect(
+      screen.getByText('Now').closest('[data-practice-category]').dataset.practiceCategory,
+    ).toBe('te-form');
+  });
+
+  it('preserves known historical reading evidence when grading the next answer', async () => {
+    const target = STARTER_VERBS[0];
+    const type = 'plain-past';
+    const rid = cardIdFor(target, 'dictionary');
+    const state = stateWithDueRule(rid);
+    state.enabledTypes = [type];
+    state.cards[rid] = { ...state.cards[rid], correct: 100, sourceType: type };
+    persistStudyCard(target, 'dictionary', { sourceType: type });
+    const app = makeApp({
+      state,
+      allWords: [target],
+      practicePrefs: { ...DEFAULT_PREFS, reviewStyle: 'reading' },
+    });
+    function LivePractice() {
+      const [learnerState, updateState] = useState(app.state);
+      mockedApp.value = { ...app, state: learnerState, setState: updateState };
+      return <StudyView />;
+    }
+    render(<LivePractice />);
+    const input = await screen.findByPlaceholderText(/Type dictionary form/i);
+    const meter = screen.getByRole('meter', { name: 'Verb basics' });
+    const before = parseFloat(meter.firstElementChild.style.width);
+    fireEvent.change(input, { target: { value: target.reading } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+    await waitFor(() =>
+      expect(mockedApp.value.state.practiceStats.byType[type]?.attempted).toBe(1),
+    );
+    expect(mockedApp.value.state.cards[rid].sourceTypeStats[type].correct).toBe(1);
+    expect(mockedApp.value.state.cards[rid].sourceType).toBe(type);
+    expect(screen.getByText('101 attempts')).toBeTruthy();
+    expect(parseFloat(meter.firstElementChild.style.width)).toBeGreaterThanOrEqual(before);
   });
 
   it('records a correct Practice answer without exposing a ready queue', async () => {
@@ -1549,6 +1834,116 @@ describe('StudyView continuous Practice startup', () => {
     expect(screen.getAllByText('Correct.').length).toBeGreaterThan(0);
   });
 
+  it.each(['live', 'off'])('grades the written form with Kana help %s', async (kanaAssist) => {
+    const word = STARTER_VERBS.find((entry) => entry.dict === '見る');
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedApp.value = makeApp({
+      setState,
+      allWords: [word],
+      studyFocus: { word, type },
+      practicePrefs: { ...DEFAULT_PREFS, kanaAssist },
+    });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Answer' });
+    fireEvent.change(input, { target: { value: '見' } });
+    expect(input.className).not.toContain('border-rose-400');
+    expect(setState).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '見た' } });
+    if (kanaAssist === 'off') {
+      expect(setState).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+    }
+
+    await screen.findByRole('heading', { name: 'Correct.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    const nextState = resolveStateUpdate(setState.mock.calls[0][0]);
+    expect(nextState.practiceStats.byType[type]).toMatchObject({ attempted: 1, correct: 1 });
+    expect(nextState.mistakes).toEqual([]);
+  });
+
+  it('accepts the written form of a custom word with a katakana stem', async () => {
+    const word = { dict: 'サボる', reading: 'さぼる', meaning: 'to slack off', group: 'godan' };
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedApp.value = makeApp({ setState, allWords: [word], studyFocus: { word, type } });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Answer' });
+    fireEvent.change(input, { target: { value: 'サボ' } });
+    expect(input.className).not.toContain('border-rose-400');
+    expect(setState).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'サボった' } });
+
+    await screen.findByRole('heading', { name: 'Correct.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(resolveStateUpdate(setState.mock.calls[0][0]).practiceStats.byType[type]).toMatchObject({
+      attempted: 1,
+      correct: 1,
+    });
+  });
+
+  it('leaves IME candidates ungraded until the written answer is committed', async () => {
+    const word = STARTER_VERBS.find((entry) => entry.dict === '見る');
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedApp.value = makeApp({ setState, allWords: [word], studyFocus: { word, type } });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Answer' });
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'けんた' } });
+    expect(input.className).not.toContain('border-rose-400');
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+    expect(setState).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '見た' } });
+    expect(setState).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input);
+
+    await screen.findByRole('heading', { name: 'Correct.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(resolveStateUpdate(setState.mock.calls[0][0]).practiceStats.lifetime).toMatchObject({
+      attempted: 1,
+      correct: 1,
+    });
+  });
+
+  it.each([
+    ['見た', true],
+    ['見て', false],
+    ['診た', false],
+    ['映画を見た。', false],
+  ])('grades only the exact written sentence blank when given %s', async (answer, correct) => {
+    const word = STARTER_VERBS.find((entry) => entry.dict === '見る');
+    const type = 'plain-past';
+    const setState = vi.fn();
+    mockedSentences.bundled.mockResolvedValue(
+      approvedSentenceEntry(word, type, '映画を{w}。', 'I watched a movie.'),
+    );
+    mockedApp.value = makeApp({
+      setState,
+      allWords: [word],
+      studyFocus: { word, type },
+      practicePrefs: { ...DEFAULT_PREFS, sentenceMode: true },
+    });
+
+    render(<StudyView />);
+    const input = await screen.findByRole('textbox', { name: 'Fill only the blank' });
+    fireEvent.change(input, { target: { value: answer } });
+    if (!correct) fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
+
+    await screen.findByRole('heading', { name: correct ? 'Correct.' : 'Not quite.' });
+    expect(setState).toHaveBeenCalledTimes(1);
+    expect(resolveStateUpdate(setState.mock.calls[0][0]).practiceStats.lifetime).toMatchObject({
+      attempted: 1,
+      correct: Number(correct),
+    });
+  });
+
   it('counts a coaching-hinted exact answer as correct', async () => {
     const setState = vi.fn();
     const target = STARTER_VERBS[0];
@@ -1584,7 +1979,7 @@ describe('StudyView continuous Practice startup', () => {
     expect(screen.queryByText(/marked as a miss/)).toBeNull();
   });
 
-  it('counts revealed kana followed by an exact answer as an assisted miss', async () => {
+  it.each(['たべた', '食べた'])('keeps %s assisted after revealing kana', async (answer) => {
     const setState = vi.fn();
     const target = STARTER_VERBS[0];
     const type = 'plain-past';
@@ -1610,7 +2005,7 @@ describe('StudyView continuous Practice startup', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reveal next kana' }));
     await waitFor(() => expect(input.value).toBe(firstKana));
 
-    fireEvent.change(input, { target: { value: expected } });
+    fireEvent.change(input, { target: { value: answer } });
     fireEvent.click(screen.getByRole('button', { name: 'Check (Enter)' }));
 
     await waitFor(() => expect(setState).toHaveBeenCalled());
@@ -1899,7 +2294,7 @@ describe('StudyView continuous Practice startup', () => {
     });
   });
 
-  it('keeps the concise miss diagnosis visible and discloses the detailed rule on demand', async () => {
+  it('keeps the concise miss diagnosis visible and opens the detailed rule by default', async () => {
     const target = STARTER_VERBS.find((word) => word.group === 'godan');
     expect(target).toBeTruthy();
     const type = 'plain-negative';
@@ -1922,11 +2317,11 @@ describe('StudyView continuous Practice startup', () => {
 
     expect(within(reviewRegion).getAllByText('Not quite.').length).toBeGreaterThan(0);
     const ruleCard = within(reviewRegion).getByText('Rule to apply').closest('section');
-    const correctAnswer = within(reviewRegion).getByText('Correct Answer').closest('section');
+    const correctAnswer = within(reviewRegion).getByText('Correct answer').closest('section');
     expect(ruleCard).toBeTruthy();
     expect(correctAnswer).toBeTruthy();
     expect(
-      ruleCard.compareDocumentPosition(correctAnswer) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+      correctAnswer.compareDocumentPosition(ruleCard) & window.Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(ruleCard).getByText(/Shift the final/)).toBeTruthy();
     expect(
@@ -1939,14 +2334,14 @@ describe('StudyView continuous Practice startup', () => {
     expect(within(reviewRegion).queryByText(/does not match the requested/)).toBeNull();
     const answerBreakdown = within(reviewRegion).getByText('Explain the rule').closest('details');
     expect(answerBreakdown).toBeTruthy();
-    expect(answerBreakdown.open).toBe(false);
-    expect(within(answerBreakdown).queryByText('More')).toBeNull();
-    fireEvent.click(within(answerBreakdown).getByText('Explain the rule'));
     expect(answerBreakdown.open).toBe(true);
+    expect(within(answerBreakdown).queryByText('More')).toBeNull();
     expect(within(answerBreakdown).getByText('Visual Rule Path')).toBeTruthy();
     expect(within(answerBreakdown).getByText('Row visual')).toBeTruthy();
     expect(within(answerBreakdown).getByText('1. What category is this and why?')).toBeTruthy();
     expect(within(answerBreakdown).queryByText('Rule')).toBeNull();
+    fireEvent.click(within(answerBreakdown).getByText('Explain the rule'));
+    expect(answerBreakdown.open).toBe(false);
     expect(within(reviewRegion).getByText('Walk through this form in Guide')).toBeTruthy();
     expect(within(reviewRegion).getByText(/Drills this same word and target form/)).toBeTruthy();
     expect(
@@ -2071,7 +2466,7 @@ describe('StudyView continuous Practice startup', () => {
     expect(nextButton.parentElement.className).toContain('sticky');
     expect(nextButton.parentElement.style.paddingBottom).toContain('safe-area-inset-bottom');
     const answerBreakdown = screen.getByText('Explain the rule').closest('details');
-    expect(answerBreakdown.open).toBe(false);
+    expect(answerBreakdown.open).toBe(true);
     expect(
       nextButton.compareDocumentPosition(answerBreakdown) & window.Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -2181,7 +2576,7 @@ describe('StudyView continuous Practice startup', () => {
     render(<StudyView />);
 
     const input = await screen.findByPlaceholderText(/Type romaji or kana/i, {}, { timeout: 5000 });
-    const settings = openPracticeRunSettings();
+    const settings = getPracticeAnswerSettings();
     expect(
       settings.getByRole('button', { name: 'Kana help off' }).getAttribute('aria-pressed'),
     ).toBe('false');
@@ -2222,7 +2617,7 @@ describe('StudyView continuous Practice startup', () => {
       fireEvent.keyDown(input, { key: 'Enter' });
 
       await waitFor(() => expect(screen.getAllByText('Not quite.').length).toBeGreaterThan(0));
-      expect(screen.getAllByText('Your Answer').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Your answer').length).toBeGreaterThan(0);
       expect(screen.getAllByText('\u305f').length).toBeGreaterThan(0);
       expect(screen.getAllByText('\u306a').length).toBeGreaterThan(0);
       expect(screen.getAllByText('\u3053').length).toBeGreaterThan(0);

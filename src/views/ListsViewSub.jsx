@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { IconPlus, IconSpark } from '../components/Icons.jsx';
+import { IconChevronDown, IconPen, IconPlus, IconSpark } from '../components/Icons.jsx';
 import { searchWords } from './ReferenceViewSub.jsx';
 import { isAdjective, wordKey, normalizeJlptLevel, getWordMeta } from '../utils/conjugator.js';
 import { GROUP_NAMES } from '../utils/conjugatorExplain.js';
@@ -29,10 +29,15 @@ export default function ListsViewSub({
   practicePrefs,
   setPracticePrefs,
   geminiKey,
+  setTab,
 }) {
   const [name, setName] = useState('');
   const [activeId, setActiveId] = useState(wordLists[0]?.id || '');
   const [query, setQuery] = useState('');
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [editingId, setEditingId] = useState('');
+  const [editingName, setEditingName] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(30);
   const [msg, setMsg] = useState('');
   const [aiTarget, setAiTarget] = useState('N5');
@@ -55,8 +60,12 @@ export default function ListsViewSub({
     if (activeId && !wordLists.some((l) => l.id === activeId)) setActiveId(wordLists[0]?.id || '');
   }, [wordLists, activeId]);
 
-  const activeKeys = new Set(active?.wordKeys || []);
-  const matches = useMemo(() => searchWords(query, words).slice(0, 120), [query, words]);
+  const activeKeys = useMemo(() => new Set(active?.wordKeys || []), [active?.wordKeys]);
+  const matches = useMemo(() => {
+    const base = searchWords(query, words);
+    const filtered = selectedOnly ? base.filter((w) => activeKeys.has(wordKey(w))) : base;
+    return filtered.slice(0, 120);
+  }, [activeKeys, query, selectedOnly, words]);
   const visibleMatches = matches.slice(0, visibleLimit);
   const resolvedListCounts = useMemo(
     () => new Map(wordLists.map((list) => [list.id, wordsForList(list, words).length])),
@@ -66,7 +75,7 @@ export default function ListsViewSub({
 
   useEffect(() => {
     setVisibleLimit(30);
-  }, [query, activeId]);
+  }, [query, activeId, selectedOnly]);
 
   const packGroups = useMemo(() => {
     const map = new Map();
@@ -89,8 +98,35 @@ export default function ListsViewSub({
   }
 
   function deleteList(id) {
+    const target = wordLists.find((l) => l.id === id);
     setWordLists(wordLists.filter((l) => l.id !== id));
     setPracticePrefs({ ...practicePrefs, wordListIds: selectedIds.filter((x) => x !== id) });
+    setConfirmDeleteId('');
+    if (editingId === id) setEditingId('');
+    if (target) setMsg(`Deleted list “${target.name}”.`);
+  }
+
+  function startRename(list) {
+    setEditingId(list.id);
+    setEditingName(list.name);
+    setConfirmDeleteId('');
+  }
+
+  function commitRename(id) {
+    const trimmed = editingName.trim();
+    if (!trimmed) {
+      setEditingId('');
+      return;
+    }
+    setWordLists(wordLists.map((l) => (l.id === id ? { ...l, name: trimmed } : l)));
+    setEditingId('');
+    setMsg(`Renamed list to “${trimmed}”.`);
+  }
+
+  function practiceList(id) {
+    const nextIds = selectedIds.includes(id) ? selectedIds : [...selectedIds, id];
+    setPracticePrefs({ ...practicePrefs, wordListIds: nextIds });
+    if (setTab) setTab('practice');
   }
 
   function toggleActiveFilter(id) {
@@ -156,7 +192,7 @@ export default function ListsViewSub({
 
   function enableGroup(level, packs) {
     importPacks(packs);
-    setMsg(`Enabled ${packs.length} ${level} pack${packs.length === 1 ? '' : 's'} for drills.`);
+    setMsg(`Enabled ${packs.length} ${level} pack${packs.length === 1 ? '' : 's'} for Practice.`);
   }
 
   function disableGroup(level, packs) {
@@ -237,7 +273,7 @@ export default function ListsViewSub({
       setPracticePrefs({ ...practicePrefs, wordListIds: [...selectedIds, id] });
     }
     setMsg(
-      `Added ${aiRows.length} AI word${aiRows.length === 1 ? '' : 's'} to ${listName} and enabled it for drills.`,
+      `Added ${aiRows.length} AI word${aiRows.length === 1 ? '' : 's'} to ${listName} and enabled it for Practice.`,
     );
     setAiRows([]);
   }
@@ -256,11 +292,14 @@ export default function ListsViewSub({
               }}
               placeholder="New list name"
               aria-label="New list name"
-              className="min-w-0 flex-1 px-3 py-2 text-sm border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none"
+              className="min-w-0 flex-1 px-3 py-2 text-sm border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
             />
             <button
+              type="button"
+              aria-label="Create list"
+              title="Create list"
               onClick={createList}
-              className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg"
+              className="inline-flex min-h-10 min-w-10 items-center justify-center bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition"
             >
               <IconPlus className="w-4 h-4" />
             </button>
@@ -268,52 +307,140 @@ export default function ListsViewSub({
         </div>
         <div className="divide-y divide-stone-50 dark:divide-stone-800">
           {wordLists.length === 0 ? (
-            <div className="p-6 text-sm text-stone-500">
-              Create a list to scope drills or collect textbook vocabulary.
+            <div className="p-6 text-sm text-stone-600 dark:text-stone-400">
+              Create a list to scope Practice or collect textbook vocabulary.
             </div>
           ) : (
-            wordLists.map((l) => (
-              <div
-                key={l.id}
-                className={`p-3 ${active?.id === l.id ? 'bg-indigo-50 dark:bg-indigo-950/20' : 'bg-white dark:bg-stone-900'}`}
-              >
-                <button onClick={() => setActiveId(l.id)} className="w-full text-left">
-                  <div className="font-medium text-stone-800 dark:text-stone-200">{l.name}</div>
-                  <div className="text-xs text-stone-500">
-                    {resolvedListCounts.get(l.id) || 0} words
+            wordLists.map((l) => {
+              const inPractice = selectedIds.includes(l.id);
+              const isConfirmingDelete = confirmDeleteId === l.id;
+              const isEditing = editingId === l.id;
+              return (
+                <div
+                  key={l.id}
+                  className={`p-3 ${active?.id === l.id ? 'bg-indigo-50 dark:bg-indigo-950/25' : 'bg-white dark:bg-stone-900'}`}
+                >
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      <input
+                        value={editingName}
+                        onChange={(e) => setEditingName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitRename(l.id);
+                          if (e.key === 'Escape') setEditingId('');
+                        }}
+                        aria-label={`Rename ${l.name}`}
+                        autoFocus
+                        className="w-full rounded-lg border border-indigo-400 bg-white px-2.5 py-1.5 text-sm text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 dark:border-indigo-700 dark:bg-stone-950 dark:text-stone-100"
+                      />
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => commitRename(l.id)}
+                          className="min-h-8 flex-1 rounded-lg bg-indigo-600 px-2 py-1 text-xs font-medium text-white hover:bg-indigo-700"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId('')}
+                          className="min-h-8 rounded-lg border border-stone-200 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveId(l.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-medium text-stone-800 dark:text-stone-200">
+                          {l.name}
+                        </div>
+                        <div className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
+                          {resolvedListCounts.get(l.id) || 0} words
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startRename(l)}
+                        aria-label={`Rename ${l.name}`}
+                        title="Rename list"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200 transition"
+                      >
+                        <IconPen className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex gap-2 mt-2">
+                    <button
+                      type="button"
+                      aria-pressed={inPractice}
+                      onClick={() => toggleActiveFilter(l.id)}
+                      className={`min-h-8 flex-1 px-2 py-1.5 rounded-lg text-xs border transition ${
+                        inPractice
+                          ? 'bg-stone-800 text-white border-stone-800 dark:bg-indigo-600 dark:border-indigo-600'
+                          : 'border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                      }`}
+                    >
+                      {inPractice ? 'In Practice' : 'Use for Practice'}
+                    </button>
+                    {isConfirmingDelete ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => deleteList(l.id)}
+                          aria-label={`Confirm delete ${l.name}`}
+                          className="min-h-8 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 text-xs font-medium"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId('')}
+                          className="min-h-8 px-2 py-1.5 rounded-lg border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 text-xs"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(l.id)}
+                        aria-label={`Delete ${l.name}`}
+                        className="min-h-8 px-2 py-1.5 border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg text-xs"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
-                </button>
-                <div className="flex gap-2 mt-2">
-                  <button
-                    onClick={() => toggleActiveFilter(l.id)}
-                    className={`flex-1 px-2 py-1.5 rounded-lg text-xs border ${
-                      selectedIds.includes(l.id)
-                        ? 'bg-stone-800 text-white border-stone-800 dark:bg-indigo-600 dark:border-indigo-600'
-                        : 'border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
-                    }`}
-                  >
-                    {selectedIds.includes(l.id) ? 'In Practice' : 'Use for Practice'}
-                  </button>
-                  <button
-                    onClick={() => deleteList(l.id)}
-                    className="px-2 py-1.5 border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg text-xs"
-                  >
-                    Delete
-                  </button>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
       <div className="space-y-4">
-        <details className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
-          <summary className="cursor-pointer px-5 py-4 font-medium text-stone-800 dark:text-stone-200">
-            Built-in packs
+        {msg && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/25 dark:text-emerald-300"
+          >
+            {msg}
+          </div>
+        )}
+        <details className="group bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 font-medium text-stone-800 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
+            <span>Built-in packs</span>
+            <IconChevronDown className="h-4 w-4 text-stone-500 transition-transform group-open:rotate-180 dark:text-stone-400" />
           </summary>
           <div className="border-t border-stone-100 p-5 dark:border-stone-800">
-            <p className="text-xs text-stone-500 mb-3">
-              Seed drills with curated JLPT-style packs, then edit them as normal lists. Enable or
+            <p className="text-xs text-stone-600 dark:text-stone-400 mb-3">
+              Seed Practice with curated JLPT-style packs, then edit them as normal lists. Enable or
               disable a whole level at once.
             </p>
             <div className="space-y-4">
@@ -329,11 +456,12 @@ export default function ListsViewSub({
                         <span className="font-medium text-sm text-stone-700 dark:text-stone-300">
                           JLPT {level}
                         </span>
-                        <span className="text-[11px] text-stone-400">
-                          {activeCount}/{packs.length} in drills
+                        <span className="text-[11px] tabular-nums text-stone-600 dark:text-stone-400">
+                          {activeCount}/{packs.length} in Practice
                         </span>
                       </div>
                       <button
+                        type="button"
                         onClick={() =>
                           allActive ? disableGroup(level, packs) : enableGroup(level, packs)
                         }
@@ -348,7 +476,7 @@ export default function ListsViewSub({
                     </div>
                     <div className="grid sm:grid-cols-2 gap-2">
                       {packs.map((pack) => {
-                        const inDrill = selectedIds.includes('pack-' + pack.id);
+                        const inPractice = selectedIds.includes('pack-' + pack.id);
                         return (
                           <div
                             key={pack.id}
@@ -358,22 +486,25 @@ export default function ListsViewSub({
                               <div>
                                 <div className="font-medium text-sm text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
                                   {pack.name}
-                                  {inDrill && (
+                                  {inPractice && (
                                     <span
                                       className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500"
-                                      aria-label="In drill"
-                                      title="In drill"
+                                      aria-label="In Practice"
+                                      title="In Practice"
                                     />
                                   )}
                                 </div>
-                                <div className="text-xs text-stone-500 mt-0.5">{pack.desc}</div>
-                                <div className="text-[11px] text-stone-400 mt-1">
-                                  {pack.words.length} words{inDrill ? ' · in drill' : ''}
+                                <div className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
+                                  {pack.desc}
+                                </div>
+                                <div className="text-[11px] tabular-nums text-stone-600 dark:text-stone-400 mt-1">
+                                  {pack.words.length} words{inPractice ? ' · in Practice' : ''}
                                 </div>
                               </div>
                               <button
+                                type="button"
                                 onClick={() => importPack(pack)}
-                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs"
+                                className="min-h-8 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs"
                               >
                                 Import
                               </button>
@@ -388,9 +519,10 @@ export default function ListsViewSub({
             </div>
           </div>
         </details>
-        <details className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
-          <summary className="cursor-pointer px-5 py-4 font-medium text-stone-800 dark:text-stone-200">
-            AI list builder
+        <details className="group bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 font-medium text-stone-800 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
+            <span>AI list builder</span>
+            <IconChevronDown className="h-4 w-4 text-stone-500 transition-transform group-open:rotate-180 dark:text-stone-400" />
           </summary>
           <div className="border-t border-stone-100 p-5 dark:border-stone-800">
             <div className="flex items-start justify-between gap-3 mb-3">
@@ -399,11 +531,12 @@ export default function ListsViewSub({
                   <IconSpark className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                   Build a focused pack
                 </h3>
-                <p className="text-xs text-stone-500">
-                  Generate a focused drill pack by level, textbook lane, or real-life situation.
+                <p className="text-xs text-stone-600 dark:text-stone-400">
+                  Generate a focused Practice pack by level, textbook lane, or real-life situation.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={generateAIList}
                 disabled={!geminiKey}
                 className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl font-medium text-sm"
@@ -413,7 +546,9 @@ export default function ListsViewSub({
             </div>
             <div className="grid sm:grid-cols-[1fr_auto] gap-3">
               <fieldset>
-                <legend className="text-xs text-stone-500 block mb-1">Target</legend>
+                <legend className="text-xs text-stone-600 dark:text-stone-400 block mb-1">
+                  Target
+                </legend>
                 <div className="flex flex-wrap gap-1.5">
                   {AI_LIST_TARGETS.map((target) => (
                     <button
@@ -433,7 +568,10 @@ export default function ListsViewSub({
                 </div>
               </fieldset>
               <div>
-                <label htmlFor="ai-list-word-count" className="text-xs text-stone-500 block mb-1">
+                <label
+                  htmlFor="ai-list-word-count"
+                  className="text-xs text-stone-600 dark:text-stone-400 block mb-1"
+                >
                   Words
                 </label>
                 <input
@@ -443,12 +581,15 @@ export default function ListsViewSub({
                   max="24"
                   value={aiCount}
                   onChange={(e) => setAiCount(e.target.value)}
-                  className="w-24 px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-24 px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
                 />
               </div>
             </div>
             <div className="mt-3">
-              <label htmlFor="ai-list-topic" className="text-xs text-stone-500 block mb-1">
+              <label
+                htmlFor="ai-list-topic"
+                className="text-xs text-stone-600 dark:text-stone-400 block mb-1"
+              >
                 Topic
               </label>
               <input
@@ -456,24 +597,25 @@ export default function ListsViewSub({
                 value={aiTopic}
                 onChange={(e) => setAiTopic(e.target.value)}
                 placeholder="daily life, travel, restaurant, Genki lesson 7..."
-                className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg text-sm focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
                 autoCorrect="off"
                 spellCheck="false"
               />
             </div>
             {!geminiKey && (
-              <div className="mt-2 text-xs text-stone-400">
-                Gemini is not configured for custom drill packs.
+              <div className="mt-2 text-xs text-stone-600 dark:text-stone-400">
+                Gemini is not configured for custom Practice packs.
               </div>
             )}
-            {aiErr && <div className="mt-2 text-sm text-rose-600">{aiErr}</div>}
+            {aiErr && <div className="mt-2 text-sm text-rose-600 dark:text-rose-400">{aiErr}</div>}
             {!!aiRows.length && (
               <div className="mt-3 rounded-xl border border-stone-200 dark:border-stone-800 overflow-hidden">
                 <div className="flex items-center justify-between gap-2 px-3 py-2 bg-stone-50 dark:bg-stone-950 border-b border-stone-200 dark:border-stone-800">
-                  <div className="text-xs uppercase tracking-wider text-stone-500">
+                  <div className="text-xs uppercase tracking-wider text-stone-600 dark:text-stone-400 tabular-nums">
                     {aiRows.length} generated words
                   </div>
                   <button
+                    type="button"
                     onClick={addAIRowsToList}
                     className="px-3 py-1.5 bg-stone-800 dark:bg-stone-700 hover:bg-stone-900 text-white rounded-lg text-xs font-medium"
                   >
@@ -491,13 +633,15 @@ export default function ListsViewSub({
                           {row.dict}
                         </span>
                         {row.dict !== row.reading && (
-                          <span className="ml-2 text-stone-500" lang="ja">
+                          <span className="ml-2 text-stone-600 dark:text-stone-400" lang="ja">
                             {row.reading}
                           </span>
                         )}
-                        <div className="text-xs text-stone-500">{row.meaning}</div>
+                        <div className="text-xs text-stone-600 dark:text-stone-400">
+                          {row.meaning}
+                        </div>
                       </div>
-                      <div className="text-xs text-stone-400 sm:text-right">
+                      <div className="text-xs text-stone-600 dark:text-stone-400 sm:text-right">
                         {GROUP_NAMES[row.group] || row.group}
                       </div>
                     </div>
@@ -509,63 +653,100 @@ export default function ListsViewSub({
         </details>
         {active ? (
           <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-5">
-            <div className="flex items-start justify-between gap-3 mb-3">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
               <div>
-                <h3 className="font-medium text-stone-800 dark:text-stone-200">
-                  {active ? active.name : 'No list selected'}
-                </h3>
-                <p className="text-xs text-stone-500">
-                  Add starter/custom words, then enable lists as drill scopes.
+                <h3 className="font-medium text-stone-800 dark:text-stone-200">{active.name}</h3>
+                <p className="text-xs text-stone-600 dark:text-stone-400">
+                  Add starter or custom words, then enable lists for Practice.
                 </p>
               </div>
-              {selectedIds.length > 0 && (
-                <button
-                  onClick={() => setPracticePrefs({ ...practicePrefs, wordListIds: [] })}
-                  className="text-xs text-stone-400 hover:text-stone-700"
-                >
-                  Clear list filter
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {setTab && (resolvedListCounts.get(active.id) || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => practiceList(active.id)}
+                    className="min-h-8 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+                  >
+                    Practice this list →
+                  </button>
+                )}
+                {selectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPracticePrefs({ ...practicePrefs, wordListIds: [] })}
+                    className="min-h-8 rounded-lg border border-stone-200 px-2.5 py-1 text-xs text-stone-600 hover:bg-stone-50 hover:text-stone-900 dark:border-stone-800 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-200"
+                  >
+                    Clear list filter
+                  </button>
+                )}
+              </div>
             </div>
-            <div role="status" aria-live="polite">
-              {msg && <div className="mt-2 text-sm text-stone-600 dark:text-stone-300">{msg}</div>}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                aria-label="Search words for active list"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search words or conjugated forms"
+                className="w-full flex-1 px-3 py-2 text-sm border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 focus:outline-none"
+                autoCorrect="off"
+                spellCheck="false"
+              />
+              <button
+                type="button"
+                aria-pressed={selectedOnly}
+                onClick={() => setSelectedOnly((prev) => !prev)}
+                className={`min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium tabular-nums transition ${
+                  selectedOnly
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/35 dark:text-emerald-300'
+                    : 'border-stone-200 text-stone-700 hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800'
+                }`}
+              >
+                Selected only ({resolvedListCounts.get(active.id) || 0})
+              </button>
             </div>
-            <input
-              aria-label="Search words for active list"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search words or conjugated forms"
-              className="w-full px-3 py-2 text-sm border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-200 rounded-lg focus:border-indigo-500 focus:outline-none"
-              autoCorrect="off"
-              spellCheck="false"
-            />
-            <div className="mt-3 max-h-72 overflow-y-auto grid sm:grid-cols-2 gap-2">
-              {visibleMatches.map((w) => (
-                <button
-                  key={wordKey(w)}
-                  disabled={!active}
-                  onClick={() => toggleWord(w)}
-                  className={`text-left px-3 py-2 rounded-xl border transition ${
-                    activeKeys.has(wordKey(w))
-                      ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900 text-stone-800 dark:text-stone-200'
-                      : 'bg-white dark:bg-stone-950 border-stone-200 dark:border-stone-800 hover:border-indigo-300 dark:hover:border-indigo-900 text-stone-800 dark:text-stone-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium" lang="ja">
-                      {w.dict}
-                    </span>
-                    <span className="text-[11px] text-stone-400">
-                      {isAdjective(w) ? 'adj' : 'verb'}
-                    </span>
-                  </div>
-                  <div className="text-xs text-stone-500" lang="ja">
-                    {w.reading}
-                  </div>
-                  <div className="text-xs text-stone-400 truncate">{w.meaning}</div>
-                </button>
-              ))}
-            </div>
+            {visibleMatches.length === 0 ? (
+              <div className="mt-3 rounded-xl border border-stone-200 p-5 text-center text-sm text-stone-600 dark:border-stone-800 dark:text-stone-400">
+                {selectedOnly && !query.trim()
+                  ? 'No words in this list yet. Turn off “Selected only” to add words.'
+                  : 'No words match this search.'}
+              </div>
+            ) : (
+              <div className="mt-3 max-h-72 overflow-y-auto grid sm:grid-cols-2 gap-2">
+                {visibleMatches.map((w) => {
+                  const isInList = activeKeys.has(wordKey(w));
+                  return (
+                    <button
+                      key={wordKey(w)}
+                      type="button"
+                      aria-pressed={isInList}
+                      disabled={!active}
+                      onClick={() => toggleWord(w)}
+                      className={`text-left px-3 py-2 rounded-xl border transition ${
+                        isInList
+                          ? 'bg-emerald-50 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800 text-stone-800 dark:text-stone-200'
+                          : 'bg-white dark:bg-stone-950 border-stone-200 dark:border-stone-800 hover:border-indigo-300 dark:hover:border-indigo-900 text-stone-800 dark:text-stone-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium" lang="ja">
+                          {w.dict}
+                        </span>
+                        <span className="text-[11px] text-stone-600 dark:text-stone-400">
+                          {isInList ? 'Added · ' : ''}
+                          {isAdjective(w) ? 'adj' : 'verb'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-600 dark:text-stone-400" lang="ja">
+                        {w.reading}
+                      </div>
+                      <div className="text-xs text-stone-600 dark:text-stone-400 truncate">
+                        {w.meaning}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {visibleLimit < matches.length && (
               <button
                 type="button"
@@ -577,7 +758,7 @@ export default function ListsViewSub({
             )}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500 dark:border-stone-700 dark:bg-stone-900">
+          <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-600 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400">
             Create or select a list to edit its words.
           </div>
         )}

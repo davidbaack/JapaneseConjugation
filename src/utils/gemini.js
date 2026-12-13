@@ -42,8 +42,39 @@ export const AI_GUIDE_TONES = [
 ];
 
 export function geminiText(d) {
-  const parts = d.candidates?.[0]?.content?.parts || [];
-  return (parts.find((p) => !p.thought) || parts[0])?.text || '';
+  if (d?.promptFeedback?.blockReason)
+    throw responseError('Gemini could not answer this question. Try rephrasing it.');
+  const candidate = Array.isArray(d?.candidates) ? d.candidates[0] : null;
+  if (candidate?.finishReason && candidate.finishReason !== 'STOP') {
+    throw responseError(
+      candidate.finishReason === 'MAX_TOKENS'
+        ? 'Gemini’s reply was incomplete. Ask a shorter or more focused question.'
+        : 'Gemini could not complete this reply. Try rephrasing your question.',
+    );
+  }
+  const parts = candidate?.content?.parts;
+  if (
+    !Array.isArray(parts) ||
+    parts.some(
+      (part) =>
+        !part ||
+        typeof part !== 'object' ||
+        (part.thought !== undefined && typeof part.thought !== 'boolean') ||
+        (!part.thought && typeof part.text !== 'string'),
+    )
+  )
+    throw responseError('Gemini returned an unsupported reply. Try asking again.');
+  const text = parts
+    .filter((part) => !part.thought)
+    .map((part) => part.text)
+    .join('');
+  if (!text.trim())
+    throw responseError('Gemini returned no readable reply. Try rephrasing your question.');
+  return text;
+}
+
+function responseError(message) {
+  return Object.assign(new Error(message), { retryable: false });
 }
 
 export function normalizeGroup(g) {
@@ -87,28 +118,72 @@ export function extractJSON(text) {
 
 const GEMINI_TIMEOUT_MS = 30000;
 
-function fetchWithTimeout(url, options) {
+async function withGeminiDeadline(run, callerSignal) {
+  callerSignal?.throwIfAborted();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-  return fetch(url, { ...options, signal: controller.signal })
-    .catch((e) => {
-      if (e.name === 'AbortError')
-        throw new Error('Request timed out — check your connection and try again');
-      throw e;
-    })
-    .finally(() => clearTimeout(timer));
+  let timer;
+  let onAbort;
+  const cancellation = new Promise((_, reject) => {
+    onAbort = () => {
+      controller.abort(callerSignal.reason);
+      reject(callerSignal.reason);
+    };
+    callerSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error('Request timed out — check your connection and try again');
+      reject(error);
+      controller.abort(error);
+    }, GEMINI_TIMEOUT_MS);
+  });
+  try {
+    // Race the entire attempt, including auth and body reads. Abort cancels the
+    // real transport; the race also bounds adapters that ignore cancellation.
+    return await Promise.race([run(controller.signal), deadline, cancellation]);
+  } catch (error) {
+    callerSignal?.throwIfAborted();
+    if (error.name === 'AbortError')
+      throw new Error('Request timed out — check your connection and try again', { cause: error });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onAbort);
+  }
 }
 
 // Build an Error that carries the HTTP status so retry logic can tell a
 // transient 429/5xx from a permanent 4xx.
-function httpError(message, status) {
-  return Object.assign(new Error(message || `HTTP ${status}`), { status });
+function httpError(message, status, retryAfter, quotaReason) {
+  let retryAfterMs = 0;
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    retryAfterMs = Number.isFinite(seconds)
+      ? Math.max(0, seconds * 1000)
+      : Math.max(0, Date.parse(retryAfter) - Date.now()) || 0;
+  }
+  return Object.assign(new Error(message || `HTTP ${status}`), {
+    status,
+    retryAfterMs,
+    // Daily quota denials cannot recover during this interaction. The server
+    // supplies their reset delay and learner-facing explanation.
+    ...(status === 429 &&
+    (['ip_daily', 'global_daily'].includes(quotaReason) || retryAfterMs > 8000)
+      ? { retryable: false }
+      : {}),
+  });
 }
 
 async function readJsonResponse(response) {
   try {
     return await response.json();
-  } catch {
+  } catch (error) {
+    if (response.ok) {
+      if (error instanceof SyntaxError)
+        throw responseError('Gemini returned an unreadable reply. Try asking again.');
+      // Body streams can fail after HTTP 200. Preserve transport/abort errors.
+      throw error;
+    }
     return {};
   }
 }
@@ -126,32 +201,44 @@ async function getSupabaseAccessToken() {
   }
 }
 
-async function executeGeminiProxyRequest(payload) {
+async function executeGeminiProxyRequest(payload, signal) {
   const supabaseUrl = import.meta.env?.VITE_SUPABASE_URL || '';
   if (!supabaseUrl) {
     throw new Error('Gemini proxy is not configured for this build.');
   }
 
-  const token = await getSupabaseAccessToken();
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  return withGeminiDeadline(async (signal) => {
+    const token = await getSupabaseAccessToken();
+    signal.throwIfAborted();
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
 
-  const r = await fetchWithTimeout(`${supabaseUrl}/functions/v1/gemini-proxy`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-  const d = await readJsonResponse(r);
-  if (!r.ok) throw httpError(d.error, r.status);
-  return d;
+    const r = await fetch(`${supabaseUrl}/functions/v1/gemini-proxy`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal,
+    });
+    const d = await readJsonResponse(r);
+    signal.throwIfAborted();
+    if (!r.ok)
+      throw httpError(
+        d?.error,
+        r.status,
+        r.headers?.get?.('Retry-After') ||
+          (Number.isInteger(d?.retryAfterSeconds) ? String(d.retryAfterSeconds) : ''),
+        d?.quotaReason,
+      );
+    return d;
+  }, signal);
 }
 
-async function executeGeminiRequestOnce(payload, apiKey) {
+async function executeGeminiRequestOnce(payload, apiKey, signal) {
   // Prefer the server-side proxy so the Gemini API key never ships to browsers.
   // The proxy accepts anonymous learner requests and may include a bearer token
   // when the user is signed in, but sign-in is not required for AI coaching.
   if ((import.meta.env?.VITE_SUPABASE_URL || '') && apiKey === 'proxy') {
-    return executeGeminiProxyRequest(payload);
+    return executeGeminiProxyRequest(payload, signal);
   }
 
   throw new Error('Gemini is not configured for this build. Configure the cloud proxy.');
@@ -159,17 +246,24 @@ async function executeGeminiRequestOnce(payload, apiKey) {
 
 // Retry transient failures (timeouts, 429, 5xx) with backoff so a momentary
 // hiccup doesn't surface as a hard error to the learner (improvement #14).
-function executeGeminiRequest(payload, apiKey) {
-  return retryWithBackoff(() => executeGeminiRequestOnce(payload, apiKey), { retries: 2 });
+function executeGeminiRequest(payload, apiKey, signal) {
+  return retryWithBackoff(() => executeGeminiRequestOnce(payload, apiKey, signal), {
+    retries: 2,
+    signal,
+  });
 }
 
+/** @param {{ signal?: AbortSignal }} [options] */
 export async function callGemini(
   contents,
   apiKey,
   maxTokens = 600,
   temp = 0.7,
   systemText = AI_SYSTEM,
+  options = {},
 ) {
+  const { signal } = options;
+  signal?.throwIfAborted();
   guardAIRequest();
   const payload = {
     contents,
@@ -183,7 +277,7 @@ export async function callGemini(
       thinkingConfig: { thinkingBudget: 0 },
     },
   };
-  const d = await executeGeminiRequest(payload, apiKey);
+  const d = await executeGeminiRequest(payload, apiKey, signal);
   return geminiText(d);
 }
 
@@ -195,7 +289,9 @@ export function aiSystemFromPrefs(prefs, base = AI_SYSTEM) {
   return `${base}\n\nFeedback depth: ${level.prompt}\nGuide voice: ${tone.prompt}`;
 }
 
-export async function lookupWordWithGemini(query, apiKey, isAdj = false) {
+/** @param {{ signal?: AbortSignal }} [options] */
+export async function lookupWordWithGemini(query, apiKey, isAdj = false, options = {}) {
+  const { signal } = options;
   guardAIRequest();
   const typeStr = isAdj ? 'adjective' : 'verb';
   const groupOptions = isAdj ? 'i-adjective or na-adjective' : 'ichidan or godan or suru or kuru';
@@ -211,7 +307,7 @@ export async function lookupWordWithGemini(query, apiKey, isAdj = false) {
     },
   };
 
-  const d = await executeGeminiRequest(payload, apiKey);
+  const d = await executeGeminiRequest(payload, apiKey, signal);
   const result = extractJSON(geminiText(d));
   if (result) result.group = normalizeGroup(result.group);
   if (!result || !result.dict || !result.reading || !result.meaning || !result.group)

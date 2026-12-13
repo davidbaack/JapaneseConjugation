@@ -1,16 +1,61 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { IconMic, IconSpark } from '../../components/Icons.jsx';
 import ScriptDisplay from '../../components/ScriptDisplay.jsx';
 import StickyAction from '../../components/StickyAction.jsx';
-import { exerciseMeaningForWord, formDisplay, promptDisplay } from '../../utils/display.js';
+import { formDisplay, promptDisplay } from '../../utils/display.js';
+import { exerciseMeaningForWord } from '../../utils/exerciseMeaning.js';
 import { buildFormationKeysHash } from '../../utils/formationKeys.js';
 import { clearMinimalPairPrefs, minimalPairReturnEnabledTypes } from '../../utils/minimalPairs.js';
 import { RunAnswerReveal } from './StudyReviewPanels.jsx';
+
+const REVEAL_ACTION_COLORS =
+  'border-amber-200 bg-amber-50/100 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900';
 import { ANSWER_OUTCOME, answerOutcomeCopy } from '../../utils/answerFeedbackCopy.js';
 import {
   practiceSelectionForTypeIds,
   updateStatePracticeSelection,
 } from '../../utils/practiceSelection.js';
+
+export function PracticeAnswerTip({
+  phase,
+  answerMode,
+  selfCheckOpen,
+  listeningPrompt,
+  showPromptText,
+  speechRecognitionAvailable,
+}) {
+  let tip;
+  if (phase === 'reviewing') {
+    tip = 'Review the answer, then press Enter or choose Next card to continue.';
+  } else if (answerMode === 'choice') {
+    tip = 'Choose the matching answer (keys 1–4), or use Skip without penalty.';
+  } else if (answerMode === 'self-check') {
+    tip = selfCheckOpen
+      ? 'Compare your answer, then mark Remembered (1) or Missed (2).'
+      : 'Recall the answer, reveal it (Space), then mark Remembered or Missed.';
+  } else if (answerMode === 'speak') {
+    tip = speechRecognitionAvailable
+      ? 'Use Speak answer, check what was heard, then check the spoken answer.'
+      : 'Speech input is unavailable here. Type the Japanese answer in the field, then check it.';
+  } else {
+    tip = (
+      <>
+        Type romaji like <span className="font-mono">tabeta</span>, kana like{' '}
+        <span lang="ja">たべた</span>, or kanji like <span lang="ja">食べた</span>. Press Esc to
+        skip without penalty.
+      </>
+    );
+  }
+  return (
+    <div data-testid="practice-answer-tip" className="text-center text-xs text-stone-600">
+      Tip:{' '}
+      {phase === 'answering' && listeningPrompt && !showPromptText
+        ? 'Listen to the prompt; use Replay to hear it again. '
+        : ''}
+      {tip}
+    </div>
+  );
+}
 
 export function KanaCoachStrip({
   visibleCoachCells,
@@ -155,8 +200,89 @@ export function AnswerInputPanel({
   setTab,
   openLearnForRuleRecord,
   autoAdvanceCorrect,
+  onSpeakAnswer = undefined,
+  sentencePrompt = null,
 }) {
   const answerInputId = transformationMode ? 'transformation-answer' : 'practice-answer';
+  const fillOnlyBlank =
+    sentencePrompt?.mode === 'forward-cloze' &&
+    !!sentencePrompt.cloze &&
+    !transformationMode &&
+    !reverseDrill &&
+    !minimalPairSetForCurrent;
+  const answerLabel = fillOnlyBlank ? 'Fill only the blank' : 'Answer';
+
+  function handleAnswerKeyDown(event) {
+    const { isComposing, keyCode } = event.nativeEvent;
+    if (answerComposingRef.current || isComposing || keyCode === 229) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (answer.trim()) submit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      skipCurrent();
+    }
+  }
+
+  // Keyboard shortcuts for Choose (1–4, Esc) and Self-check (Space/Enter, 1/2, Esc).
+  useEffect(() => {
+    if (phase !== 'answering') return undefined;
+    if (answerMode !== 'choice' && answerMode !== 'self-check') return undefined;
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target instanceof window.HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        skipCurrent();
+        return;
+      }
+      if (answerMode === 'choice' && /^[1-9]$/.test(e.key)) {
+        const index = Number(e.key) - 1;
+        if (index < choices.length) {
+          e.preventDefault();
+          const picked = choices[index];
+          submit(reverseDrill ? picked.dict : picked);
+        }
+        return;
+      }
+      if (answerMode === 'self-check') {
+        if (!selfCheckOpen && (e.key === ' ' || e.key === 'Enter')) {
+          if (target instanceof window.HTMLElement && target.tagName === 'BUTTON') return;
+          e.preventDefault();
+          setSelfCheckOpen(true);
+        } else if (selfCheckOpen) {
+          if (e.key === '1' || e.key.toLowerCase() === 'y') {
+            e.preventDefault();
+            gradeSelfCheck(true, 'Remembered');
+          } else if (e.key === '2' || e.key.toLowerCase() === 'n') {
+            e.preventDefault();
+            gradeSelfCheck(false, 'Missed');
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    answerMode,
+    choices,
+    gradeSelfCheck,
+    phase,
+    reverseDrill,
+    selfCheckOpen,
+    setSelfCheckOpen,
+    skipCurrent,
+    submit,
+  ]);
 
   return phase === 'answering' ? (
     <>
@@ -184,8 +310,8 @@ export function AnswerInputPanel({
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-stone-600 dark:text-stone-400">
               <span>Starting form: {sourceTypeInfo.label}</span>
-              <span aria-hidden="true" className="text-indigo-600">
-                -&gt;
+              <span aria-hidden="true" className="text-indigo-600 dark:text-indigo-400">
+                →
               </span>
               <span>Target cue: {transformationSupportText}</span>
             </div>
@@ -254,6 +380,11 @@ export function AnswerInputPanel({
           )}
         </div>
       )}
+      {fillOnlyBlank && (answerMode === 'choice' || answerMode === 'self-check') && (
+        <p className="mb-2 text-left text-xs font-semibold text-stone-600 dark:text-stone-400">
+          Fill only the blank
+        </p>
+      )}
       {answerMode === 'self-check' ? (
         <div className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-950 p-4">
           <div className="text-xs uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold mb-2">
@@ -264,7 +395,7 @@ export function AnswerInputPanel({
               <p className="text-sm text-stone-600 dark:text-stone-400 mb-3">
                 Say or write the answer on your own, then reveal it and grade honestly.
               </p>
-              <StickyAction className="mt-3" dock>
+              <StickyAction className="mt-3" dock flowOnMobile={transformationMode}>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => setSelfCheckOpen(true)}
@@ -297,7 +428,7 @@ export function AnswerInputPanel({
                 />
                 <div className="text-xs text-stone-600 mt-2">{targetEnglish}</div>
               </div>
-              <StickyAction className="mt-3" dock>
+              <StickyAction className="mt-3" dock flowOnMobile={transformationMode}>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => gradeSelfCheck(true, 'Remembered')}
@@ -307,7 +438,7 @@ export function AnswerInputPanel({
                   </button>
                   <button
                     onClick={() => gradeSelfCheck(false, 'Missed')}
-                    className="py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 rounded-xl text-sm font-medium transition"
+                    className="py-2.5 border border-rose-200 bg-rose-50/100 hover:bg-rose-100 text-rose-800 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-200 dark:hover:bg-rose-900 rounded-xl text-sm font-medium transition"
                   >
                     Missed
                   </button>
@@ -322,7 +453,7 @@ export function AnswerInputPanel({
             htmlFor="spoken-answer"
             className="mb-2 block text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400"
           >
-            Answer
+            {answerLabel}
           </label>
           <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-start">
             <div className="min-w-0">
@@ -346,7 +477,7 @@ export function AnswerInputPanel({
                     }
                   }}
                   placeholder="Heard Japanese answer..."
-                  className="w-full min-w-0 px-4 py-3 text-xl text-center border-2 border-stone-200 dark:border-stone-800 rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 focus:border-indigo-500 focus:outline-none transition"
+                  className="w-full min-w-0 px-4 py-3 text-xl text-center border-2 border-stone-200 dark:border-stone-800 rounded-xl bg-white dark:bg-stone-950 text-stone-800 dark:text-stone-100 focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40 transition"
                   lang="ja"
                   autoComplete="off"
                   autoCapitalize="none"
@@ -405,7 +536,7 @@ export function AnswerInputPanel({
               {speechError}
             </div>
           )}
-          <StickyAction className="mt-3" dock>
+          <StickyAction className="mt-3" dock flowOnMobile={transformationMode}>
             <button
               onClick={() => submit(answer, { spoken: true })}
               disabled={!answer.trim()}
@@ -416,7 +547,7 @@ export function AnswerInputPanel({
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button
                 onClick={revealAnswer}
-                className="py-2 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-sm font-medium transition"
+                className={`py-2 border rounded-xl text-sm font-medium transition ${REVEAL_ACTION_COLORS}`}
               >
                 Reveal
               </button>
@@ -433,39 +564,53 @@ export function AnswerInputPanel({
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {reverseDrill
-              ? choices.map((w) => {
+              ? choices.map((w, idx) => {
                   const cv = promptDisplay(w, null, practicePrefs);
                   return (
                     <button
                       key={w.dict + ':' + w.reading}
+                      type="button"
                       onClick={() => submit(w.dict)}
-                      className="min-h-14 px-3 py-3 border-2 border-stone-200 dark:border-stone-800 hover:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 rounded-xl text-xl text-stone-800 dark:text-stone-200 transition"
+                      className="relative min-h-14 px-3 py-3 border-2 border-stone-200 dark:border-stone-800 hover:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 rounded-xl text-xl text-stone-800 dark:text-stone-200 transition"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex absolute left-2.5 top-2.5 h-5 w-5 items-center justify-center rounded border border-stone-200 bg-stone-50 text-[11px] font-semibold tabular-nums text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400"
+                      >
+                        {idx + 1}
+                      </span>
                       <ScriptDisplay
                         view={cv}
                         className="text-xl"
-                        subClassName="text-xs text-stone-600 mt-1"
+                        subClassName="text-xs text-stone-600 dark:text-stone-400 mt-1"
                       />
                       {!hideEnglishMeaning && (
-                        <div className="mt-1 text-xs text-stone-600">
+                        <div className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                           {exerciseMeaningForWord(w)}
                         </div>
                       )}
                     </button>
                   );
                 })
-              : choices.map((c) => {
+              : choices.map((c, idx) => {
                   const cv = formDisplay(c, practicePrefs);
                   return (
                     <button
                       key={c}
+                      type="button"
                       onClick={() => submit(c)}
-                      className="min-h-14 px-3 py-3 border-2 border-stone-200 dark:border-stone-800 hover:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 rounded-xl text-xl text-stone-800 dark:text-stone-200 transition"
+                      className="relative min-h-14 px-3 py-3 border-2 border-stone-200 dark:border-stone-800 hover:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 rounded-xl text-xl text-stone-800 dark:text-stone-200 transition"
                     >
+                      <span
+                        aria-hidden="true"
+                        className="hidden sm:inline-flex absolute left-2.5 top-2.5 h-5 w-5 items-center justify-center rounded border border-stone-200 bg-stone-50 text-[11px] font-semibold tabular-nums text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400"
+                      >
+                        {idx + 1}
+                      </span>
                       <ScriptDisplay
                         view={cv}
                         className="text-xl"
-                        subClassName="text-xs text-stone-600 mt-1"
+                        subClassName="text-xs text-stone-600 dark:text-stone-400 mt-1"
                       />
                     </button>
                   );
@@ -474,7 +619,7 @@ export function AnswerInputPanel({
           <div className="grid sm:grid-cols-2 gap-2 mt-3">
             <button
               onClick={revealAnswer}
-              className="py-2.5 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl font-medium transition"
+              className={`py-2.5 border rounded-xl font-medium transition ${REVEAL_ACTION_COLORS}`}
             >
               I don't know
             </button>
@@ -504,7 +649,7 @@ export function AnswerInputPanel({
             htmlFor={answerInputId}
             className="mb-1.5 block text-left text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-stone-400"
           >
-            Answer
+            {answerLabel}
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -525,15 +670,7 @@ export function AnswerInputPanel({
                   trackKanaMistake: kanaMatchDisplay !== 'none',
                 })
               }
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (answer.trim()) submit();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  skipCurrent();
-                }
-              }}
+              onKeyDown={handleAnswerKeyDown}
               placeholder={reverseDrill ? 'Type dictionary form...' : 'Type romaji or kana...'}
               className={answerInputClassName}
               lang="ja"
@@ -565,7 +702,7 @@ export function AnswerInputPanel({
               {liveStatus}
             </div>
           )}
-          <StickyAction className="mt-3" dock>
+          <StickyAction className="mt-3" dock flowOnMobile={transformationMode}>
             <button
               onClick={() => submit()}
               disabled={!answer.trim()}
@@ -583,7 +720,7 @@ export function AnswerInputPanel({
               </button>
               <button
                 onClick={revealAnswer}
-                className="py-2 border border-amber-200 bg-amber-50 hover:bg-amber-100 rounded-xl text-sm text-amber-800"
+                className={`py-2 border rounded-xl text-sm ${REVEAL_ACTION_COLORS}`}
               >
                 Reveal
               </button>
@@ -598,12 +735,17 @@ export function AnswerInputPanel({
         </>
       ) : (
         <>
-          <StickyAction className="mt-1" dock>
+          <StickyAction
+            className="mt-1"
+            dock
+            flowOnMobile={transformationMode}
+            flowUntilKeyboardOnMobile={!transformationMode}
+          >
             <label
               htmlFor={answerInputId}
               className="mb-1.5 block text-left text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-stone-400"
             >
-              Answer
+              {answerLabel}
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -624,15 +766,7 @@ export function AnswerInputPanel({
                     trackKanaMistake: liveKanaHelpEnabled,
                   })
                 }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (answer.trim()) submit();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    skipCurrent();
-                  }
-                }}
+                onKeyDown={handleAnswerKeyDown}
                 placeholder={reverseDrill ? 'Type dictionary form...' : 'Type romaji or kana...'}
                 className={answerInputClassName}
                 lang="ja"
@@ -648,8 +782,8 @@ export function AnswerInputPanel({
                   onClick={revealNextKana}
                   disabled={coachRevealed >= expectedKanaCount || phase !== 'answering'}
                   aria-label="Reveal next kana"
-                  title="Reveal next kana"
-                  className="shrink-0 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200 bg-white text-indigo-600 transition hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-900 dark:bg-stone-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                  title="Reveal next kana (counts as assisted)"
+                  className="shrink-0 inline-flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200 bg-white text-indigo-700 transition hover:bg-indigo-50 disabled:opacity-40 dark:border-indigo-900 dark:bg-stone-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
                 >
                   <IconSpark className="w-4 h-4" />
                 </button>
@@ -665,30 +799,34 @@ export function AnswerInputPanel({
               </div>
             )}
             <button
+              type="button"
               onClick={() => submit()}
               disabled={!answer.trim()}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium shadow-lg transition disabled:opacity-40"
+              className="mt-2.5 w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium shadow-sm transition disabled:opacity-40"
             >
               Check (Enter)
             </button>
             <div className={`mt-2 grid gap-2 ${!reverseDrill ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {!reverseDrill && (
                 <button
+                  type="button"
                   onClick={showStepHint}
-                  className="py-2 border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 rounded-xl text-sm font-medium transition"
+                  className="min-h-10 py-2 border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 rounded-xl text-sm font-medium transition"
                 >
                   {stepHintButtonLabel}
                 </button>
               )}
               <button
+                type="button"
                 onClick={revealAnswer}
-                className="py-2 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-sm font-medium transition"
+                className={`min-h-10 py-2 border rounded-xl text-sm font-medium transition ${REVEAL_ACTION_COLORS}`}
               >
                 Reveal
               </button>
               <button
+                type="button"
                 onClick={skipCurrent}
-                className="py-2 border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 text-stone-600 dark:text-stone-300 rounded-xl text-sm font-medium transition"
+                className="min-h-10 py-2 border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 rounded-xl text-sm font-medium transition"
               >
                 Skip
               </button>
@@ -726,6 +864,7 @@ export function AnswerInputPanel({
         }
         onOpenLearnFocus={wordSweep ? null : openLearnForRuleRecord}
         onTryAnother={() => submit()}
+        onSpeakAnswer={onSpeakAnswer}
         autoAdvanceHint={wasCorrect && autoAdvanceCorrect}
       />
     </>

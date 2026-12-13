@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 
 const TABS = [
   { id: 'practice', label: 'Practice' },
+  { id: 'guide', label: 'Guide' },
   { id: 'stats', label: 'Stats' },
   { id: 'learn', label: 'Learn' },
   { id: 'drills', label: 'Drills' },
@@ -10,7 +11,8 @@ const TABS = [
 ];
 
 const VIEW_ANCHORS = {
-  practice: () => /Core forms/,
+  practice: () => 'Form strength',
+  guide: () => /Build the conjugation step by step/,
   stats: () => /See what is getting easier/,
   learn: () => /Conjugation formation guide/,
   drills: () => /Pick a drill and start/,
@@ -20,7 +22,9 @@ const VIEW_ANCHORS = {
 
 async function gotoFreshApp(page) {
   await page.goto('/');
-  await page.waitForLoadState('networkidle');
+  // Background service-worker traffic can outlast the usable app in Firefox.
+  await expect(page.getByRole('complementary', { name: 'Form strength' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
   await page.evaluate(async () => {
     const registrations = navigator.serviceWorker
       ? await navigator.serviceWorker.getRegistrations()
@@ -30,7 +34,8 @@ async function gotoFreshApp(page) {
     await Promise.all(keys.map((key) => window.caches.delete(key)));
   });
   await page.goto('/');
-  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('complementary', { name: 'Form strength' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Answer', exact: true })).toBeVisible();
 }
 
 test.describe('Tab navigation', () => {
@@ -57,26 +62,59 @@ test.describe('Tab navigation', () => {
     await expect(practiceTab).toHaveClass(/font-semibold/);
     const answer = page.getByPlaceholder('Type romaji or kana...');
     await expect(answer).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Core forms' })).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Practice categories' })).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Practice quick filters' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Choose forms', exact: true })).toHaveCount(0);
     await expect(page.getByText('Change', { exact: true })).toHaveCount(0);
     await expect(page.getByText(/Mixed practice/)).toHaveCount(0);
-    const answerBox = await answer.boundingBox();
-    expect(answerBox?.y).toBeLessThan(720);
+    await answer.scrollIntoViewIfNeeded();
+    await expect(answer).toBeInViewport();
     await expect(page.getByRole('button', { name: /Start workout|Continue workout/ })).toHaveCount(
       0,
     );
   });
 
-  test('practice controls remain compact and reachable at 320px', async ({ page }) => {
+  test('desktop navigation shell width stays stable across tabs', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await gotoFreshApp(page);
+
+    const nav = page.locator('nav');
+    const practiceBox = await nav.boundingBox();
+    expect(practiceBox).not.toBeNull();
+    if (!practiceBox) throw new Error('Expected navigation bounding box');
+
+    for (const label of ['Guide', 'Stats', 'Learn', 'Drills', 'Tools', 'Settings', 'Practice']) {
+      await nav.getByRole('tab', { name: label, exact: true }).click();
+      const box = await nav.boundingBox();
+      expect(box).not.toBeNull();
+      if (!box) throw new Error(`Expected navigation bounding box on ${label}`);
+      expect(Math.abs(box.width - practiceBox.width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(box.x - practiceBox.x)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test('settings stays free of horizontal overflow at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await gotoFreshApp(page);
+
+    await page.locator('nav').getByRole('tab', { name: 'Settings', exact: true }).click();
+    await expect(page.getByText('Display scripts')).toBeVisible();
+    await page.getByText('Data & account', { exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Backup & restore', exact: true }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      320,
+    );
+  });
+
+  test('practice controls remain reachable by scrolling at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 720 });
     await gotoFreshApp(page);
 
     const answer = page.getByPlaceholder('Type romaji or kana...');
-    const answerBox = await answer.boundingBox();
-    if (!answerBox) throw new Error('Practice answer should be visible at 320px');
-    expect(answerBox.y + answerBox.height).toBeLessThanOrEqual(720);
+    const settings = page.getByRole('region', { name: 'Answer settings', exact: true });
+    await expect(settings.getByRole('group', { name: 'Answer style', exact: true })).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Type', exact: true })).toBeVisible();
 
     const pageWidth = await page.evaluate(() => ({
       clientWidth: document.documentElement.clientWidth,
@@ -84,36 +122,30 @@ test.describe('Tab navigation', () => {
     }));
     expect(pageWidth.scrollWidth).toBe(pageWidth.clientWidth);
 
-    const categoryRail = page.getByTestId('practice-category-rail');
-    const railMetrics = await categoryRail.evaluate((element) => ({
-      clientWidth: element.clientWidth,
-      scrollWidth: element.scrollWidth,
-    }));
-    expect(railMetrics.scrollWidth).toBeGreaterThan(railMetrics.clientWidth);
-    await expect(categoryRail.getByRole('button')).toHaveCount(11);
+    await expect(page.getByRole('checkbox', { name: 'Verb basics', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('checkbox', { name: 'Te-form & requests', exact: true }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
-    await categoryRail.evaluate((element) => {
-      element.scrollLeft = element.scrollWidth;
-      element.dispatchEvent(new Event('scroll'));
-    });
-    await expect(categoryRail.getByRole('button', { name: 'Adjectives' })).toBeInViewport();
-
-    await expect(page.getByRole('radiogroup', { name: 'Time' })).toBeAttached();
-    await expect(page.getByRole('radiogroup', { name: 'Polarity' })).toBeAttached();
-    await expect(page.getByRole('radiogroup', { name: 'Style' })).toBeAttached();
+    for (const height of [720, 400]) {
+      // A short viewport approximates the space available above a phone keyboard.
+      await page.setViewportSize({ width: 320, height });
+      await page.getByRole('button', { name: 'Skip', exact: true }).scrollIntoViewIfNeeded();
+      await expect(answer).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Check (Enter)' })).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Hint', exact: true })).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Reveal', exact: true })).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Skip', exact: true })).toBeInViewport();
+    }
   });
 
-  test('practice categories wrap into no more than two desktop rows', async ({ page }) => {
+  test('the form list replaces the separate Practice summary', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await gotoFreshApp(page);
-
-    const rowCount = await page.getByTestId('practice-category-rail').evaluate((element) => {
-      const rows = [...element.children].map((child) =>
-        Math.round(child.getBoundingClientRect().top),
-      );
-      return new Set(rows).size;
-    });
-    expect(rowCount).toBeLessThanOrEqual(2);
+    const list = page.getByRole('complementary', { name: 'Form strength' });
+    await expect(list.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: /Practicing \d+ forms?/ })).toHaveCount(0);
   });
 
   test('tools exposes lookup, check, words, lists, and custom words', async ({ page }) => {
@@ -182,10 +214,12 @@ test.describe('Tab navigation', () => {
 
     await expect(page.getByText('Display scripts')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Cloud Sync' })).toBeVisible();
-    await expect(page.getByText('Data & account')).toBeVisible();
-    await expect(page.getByText('Backup & restore')).toBeHidden();
-    await page.getByText('Data & account').click();
-    await expect(page.getByText('Backup & restore')).toBeVisible();
+    await expect(page.getByText('Data & account', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Backup & restore', exact: true })).toBeHidden();
+    await page.getByText('Data & account', { exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Backup & restore', exact: true }),
+    ).toBeVisible();
     await expect(page.getByText('Practice session')).toHaveCount(0);
     await expect(page.getByText('Conjugation types in scope')).toHaveCount(0);
     await expect(page.getByText('Review style')).toHaveCount(0);

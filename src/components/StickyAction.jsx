@@ -87,21 +87,35 @@ function useKeyboardInset() {
 // so the backdrop spans the card's full width. It defaults to the common
 // `p-4` card case. Sticky only engages once content would overflow, so wrapping
 // a button that already fits on screen is harmless.
+// Compact drills can keep the dock in document flow on phones, where a tall
+// sticky dock would otherwise cover the exercise it belongs to.
+const TONE_BACKDROP = {
+  default: 'from-white via-white dark:from-stone-900 dark:via-stone-900',
+  emerald: 'from-emerald-50 via-emerald-50 dark:from-stone-900 dark:via-stone-900',
+  amber: 'from-amber-50 via-amber-50 dark:from-stone-900 dark:via-stone-900',
+  rose: 'from-rose-50 via-rose-50 dark:from-stone-900 dark:via-stone-900',
+};
+
 export default function StickyAction({
   children,
   pad = '-mx-4 px-4',
   className = '',
   dock = false,
+  flowOnMobile = false,
+  flowUntilKeyboardOnMobile = false,
+  tone = 'default',
 }) {
   const keyboardInset = useKeyboardInset();
+  const mobileFlow = flowOnMobile || (flowUntilKeyboardOnMobile && keyboardInset === 0);
   const bottom = `${keyboardInset}px`;
   const paddingBottom =
     keyboardInset > 0 ? '0.5rem' : 'calc(0.25rem + env(safe-area-inset-bottom, 0px))';
+  const backdropClass = TONE_BACKDROP[tone] || TONE_BACKDROP.default;
 
   return (
     <div
       data-action-dock={dock ? 'true' : undefined}
-      className={`sticky z-10 pt-3 pb-1 bg-gradient-to-t from-white via-white dark:from-stone-900 dark:via-stone-900 to-transparent ${pad} ${className}`}
+      className={`${mobileFlow ? 'sm:sticky' : 'sticky'} z-10 pt-3 pb-1 bg-gradient-to-t ${backdropClass} to-transparent ${pad} ${className}`}
       style={{ bottom, paddingBottom }}
     >
       {children}

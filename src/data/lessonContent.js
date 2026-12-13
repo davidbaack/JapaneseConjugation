@@ -8,26 +8,49 @@ const lessonFromGroup = (groupId, lesson) => ({
   typeIds: groupTypeIds(groupId),
 });
 
+export const BEGINNER_TERMS = [
+  {
+    term: 'Dictionary form',
+    definition:
+      'The form used to look up a word, such as 食べる (たべる, to eat). For verbs, it is also the plain non-past form.',
+  },
+  {
+    term: 'Plain form',
+    definition:
+      'A form without a polite ending such as ます. Plain forms are used in casual speech and inside many sentence patterns. Plain Past asks for the past form, not the dictionary form.',
+  },
+  {
+    term: 'Ichidan',
+    definition:
+      'A verb group that drops its final る before adding endings: 食べる (たべる) → 食べない (たべない, do not eat).',
+  },
+  {
+    term: 'Godan',
+    definition:
+      'A verb group whose final kana changes with the ending: 書く (かく) → 書かない (かかない, do not write). Some verbs ending in る are godan; check the word’s group.',
+  },
+];
+
 export const FOUNDATION_CARDS = [
   {
     title: 'Ichidan verbs',
     badge: 'drop ru',
     pattern: 'Drop the final る, then attach the ending.',
-    example: '食べる -> 食べない / 食べます / 食べた',
+    example: '食べる → 食べない / 食べます / 食べた',
     note: 'Most -eru and -iru verbs are ichidan, but some are godan; trust the dictionary group.',
   },
   {
     title: 'Godan verbs',
     badge: 'row shift',
     pattern: 'Keep the stem, move the final kana to the needed row, then add the ending.',
-    example: '書く -> 書かない / 書きます / 書ける / 書こう',
+    example: '書く → 書かない / 書きます / 書ける / 書こう',
     note: 'The final kana controls everything: a-row, i-row, e-row, o-row, or the te/ta sound change.',
   },
   {
     title: 'Suru and kuru',
     badge: 'irregular',
     pattern: 'Conjugate the する or 来る core irregularly; keep any compound noun before it.',
-    example: '勉強する -> 勉強した / 来る -> きた / こない',
+    example: '勉強する → 勉強した / 来る → きた / こない',
     note: 'する often becomes し-, さ-, or できる; 来る alternates こ-, き-, and く-.',
   },
   {
@@ -35,7 +58,7 @@ export const FOUNDATION_CARDS = [
     badge: 'predicate',
     pattern:
       'い-adjectives drop い for most endings; な-adjectives use the base plus copula pieces.',
-    example: '高い -> 高くない / 静か -> 静かだった',
+    example: '高い → 高くない / 静か → 静かだった',
     note: 'いい and かっこいい use よ as the stem for changed forms: よかった, よくない.',
   },
 ];
@@ -44,32 +67,32 @@ export const GODAN_ROW_KEYS = [
   {
     row: 'a-row',
     use: 'negative, passive, causative',
-    example: '書く -> 書かない / 書かれる / 書かせる',
+    example: '書く → 書かない / 書かれる / 書かせる',
   },
   {
     row: 'i-row',
     use: 'polite, tai, stem-built forms',
-    example: '書く -> 書きます / 書きたい',
+    example: '書く → 書きます / 書きたい',
   },
   {
     row: 'e-row',
     use: 'potential, imperative, ba conditional',
-    example: '書く -> 書ける / 書け / 書けば',
+    example: '書く → 書ける / 書け / 書けば',
   },
   {
     row: 'o-row',
     use: 'volitional',
-    example: '書く -> 書こう',
+    example: '書く → 書こう',
   },
 ];
 
 export const ONBIN_ROWS = [
-  { ending: 'う / つ / る', te: 'って', ta: 'った', example: '買う -> 買って / 買った' },
-  { ending: 'む / ぶ / ぬ', te: 'んで', ta: 'んだ', example: '読む -> 読んで / 読んだ' },
-  { ending: 'く', te: 'いて', ta: 'いた', example: '書く -> 書いて / 書いた' },
-  { ending: 'ぐ', te: 'いで', ta: 'いだ', example: '泳ぐ -> 泳いで / 泳いだ' },
-  { ending: 'す', te: 'して', ta: 'した', example: '話す -> 話して / 話した' },
-  { ending: '行く', te: 'って', ta: 'った', example: '行く -> 行って / 行った' },
+  { ending: 'う / つ / る', te: 'って', ta: 'った', example: '買う → 買って / 買った' },
+  { ending: 'む / ぶ / ぬ', te: 'んで', ta: 'んだ', example: '読む → 読んで / 読んだ' },
+  { ending: 'く', te: 'いて', ta: 'いた', example: '書く → 書いて / 書いた' },
+  { ending: 'ぐ', te: 'いで', ta: 'いだ', example: '泳ぐ → 泳いで / 泳いだ' },
+  { ending: 'す', te: 'して', ta: 'した', example: '話す → 話して / 話した' },
+  { ending: '行く', te: 'って', ta: 'った', example: '行く → 行って / 行った' },
 ];
 
 export const RU_MASU_DIAGNOSTIC_ROWS = [
@@ -118,7 +141,7 @@ export const LESSON_SECTIONS = [
     summary:
       'These are the everyday dictionary, negative, and polite forms. Plain forms anchor casual speech and embedded clauses; polite forms are the default safe register for conversation.',
     build:
-      'Plain present is the dictionary form. Plain negative uses ichidan stem + ない or godan a-row + ない. Plain past negative adds なかった to that negative base. Polite forms attach ます, ました, ません, or ませんでした to the stem before ます.',
+      'Plain present is the dictionary form. Plain negative uses ichidan stem + ない or godan a-row + ない. For plain past negative, change the final い of ない to かった: 食べない → 食べなかった. Polite forms attach ます, ました, ません, or ませんでした to the stem before ます.',
     variants:
       'Verb plain past is practiced with Te/Ta Sound Changes because it uses the same sound-change table as te-form. Adjective polite forms usually add です or ではありません.',
     watch:
@@ -128,6 +151,35 @@ export const LESSON_SECTIONS = [
       ['書く', '書く / 書かない / 書きます', 'godan uses a-row for negative and i-row before ます'],
       ['高い', '高くない / 高いです / 高くないです', 'い-adjective stem is 高'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべる', 'eat / will eat'],
+          ['たべない', 'do not eat / will not eat'],
+          ['たべます', 'eat / will eat (polite)'],
+        ],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [
+          ['かく', 'write / will write'],
+          ['かかない', 'do not write / will not write'],
+          ['かきます', 'write / will write (polite)'],
+        ],
+      },
+      高い: {
+        reading: 'たかい',
+        meaning: 'high / expensive',
+        forms: [
+          ['たかくない', 'not high / not expensive'],
+          ['たかいです', 'high / expensive (polite)'],
+          ['たかくないです', 'not high / not expensive (polite)'],
+        ],
+      },
+    },
   }),
   lessonFromGroup('te-ta-sound-changes', {
     title: 'Te/Ta Sound Changes',
@@ -135,7 +187,7 @@ export const LESSON_SECTIONS = [
     summary:
       'Te-form connects actions and unlocks requests, permission, progressive aspect, and many sentence patterns. Plain past marks completed action. For verbs, both forms use the same te/ta sound-change table.',
     build:
-      'Ichidan drops る and adds て or た. Godan endings use the shared sound-change table: う/つ/る -> って/った, む/ぶ/ぬ -> んで/んだ, く -> いて/いた, ぐ -> いで/いだ, す -> して/した.',
+      'Ichidan drops る and adds て or た. Godan endings use the shared sound-change table: う/つ/る → って/った, む/ぶ/ぬ → んで/んだ, く → いて/いた, ぐ → いで/いだ, す → して/した.',
     variants:
       'The same te-form feeds てください, てもいい, and ている. The same ta-form feeds plain past and たら conditions.',
     watch: '行く is the famous exception for te/ta: 行って and 行った, not 行いて or 行いた.',
@@ -144,13 +196,39 @@ export const LESSON_SECTIONS = [
       ['話す', '話して / 話した', 'す becomes して / した'],
       ['来る', 'きて / きた', 'kuru uses き for both te and ta'],
     ],
+    exampleSupport: {
+      読む: {
+        reading: 'よむ',
+        meaning: 'to read',
+        forms: [
+          ['よんで', 'read and… (connects to what follows)'],
+          ['よんだ', 'read (past)'],
+        ],
+      },
+      話す: {
+        reading: 'はなす',
+        meaning: 'to speak',
+        forms: [
+          ['はなして', 'speak and… (connects to what follows)'],
+          ['はなした', 'spoke'],
+        ],
+      },
+      来る: {
+        reading: 'くる',
+        meaning: 'to come',
+        forms: [
+          ['きて', 'come and… (connects to what follows)'],
+          ['きた', 'came'],
+        ],
+      },
+    },
   }),
   lessonFromGroup('volitional', {
     title: 'Volitional',
     kana: '意向形',
     summary: 'Volitional forms propose an action, invite someone along, or express an intention.',
     build:
-      'Ichidan uses the stem + よう; godan moves the final kana to the o-row + う; する -> しよう; 来る -> こよう. Polite volitional uses the stem before ます + ましょう.',
+      'Ichidan uses the stem + よう; godan moves the final kana to the o-row + う; する → しよう; 来る → こよう. Polite volitional uses the stem before ます + ましょう.',
     variants: 'Use the plain volitional for casual invitations and ましょう for polite proposals.',
     watch: 'Volitional is an invitation or intention, not the same as saying that you want to act.',
     examples: [
@@ -158,12 +236,32 @@ export const LESSON_SECTIONS = [
       ['書く', '書こう', 'godan o-row + う'],
       ['する', 'しよう', 'irregular する core'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべよう', 'let’s eat'],
+          ['たべましょう', 'let’s eat (polite)'],
+        ],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [['かこう', 'let’s write']],
+      },
+      する: {
+        reading: 'する',
+        meaning: 'to do',
+        forms: [['しよう', 'let’s do it']],
+      },
+    },
   }),
   lessonFromGroup('wanting', {
     title: 'Wanting with 〜たい',
     kana: 'たい形',
     summary: 'Tai-forms express wanting to do something and then behave like い-adjectives.',
-    build: 'Use the stem before ます + たい: 食べます -> 食べたい, 書きます -> 書きたい.',
+    build: 'Use the stem before ます + たい: 食べます → 食べたい, 書きます → 書きたい.',
     variants:
       'たい conjugates like an い-adjective: たくない, たかった, and たくなかった. Polite tai usually adds です.',
     watch: 'The thing wanted is often marked with が in learner Japanese: 水が飲みたい.',
@@ -172,15 +270,38 @@ export const LESSON_SECTIONS = [
       ['書く', '書きたい / 書きたかった', 'godan i-row + たい'],
       ['する', 'したい', 'irregular する stem'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべたい', 'want to eat'],
+          ['たべたくない', 'do not want to eat'],
+        ],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [
+          ['かきたい', 'want to write'],
+          ['かきたかった', 'wanted to write'],
+        ],
+      },
+      する: {
+        reading: 'する',
+        meaning: 'to do',
+        forms: [['したい', 'want to do']],
+      },
+    },
   }),
   lessonFromGroup('potential', {
     title: 'Potential',
     kana: '可能形',
     summary:
       'Potential forms mean can do or be able to do. Once formed, the potential behaves mostly like an ichidan-style る form for negatives, past, politeness, and conditionals.',
-    build: 'Ichidan: drop る + られる. Godan: e-row + る. する -> できる. 来る -> こられる.',
+    build: 'Ichidan: drop る + られる. Godan: e-row + る. する → できる. 来る → こられる.',
     variants:
-      'Negative, past, polite, and ba variants conjugate the potential base: 食べられる -> 食べられない / 食べられました / 食べられれば.',
+      'Negative, past, polite, and ba variants conjugate the potential base: 食べられる → 食べられない / 食べられました / 食べられれば.',
     watch:
       'In conversation, ichidan ら often drops: 食べれる. The app teaches the standard full form unless a word supplies otherwise.',
     examples: [
@@ -188,6 +309,29 @@ export const LESSON_SECTIONS = [
       ['食べる', '食べられる / 食べられない', 'ichidan + られる'],
       ['勉強する', '勉強できる', 'する potential is できる'],
     ],
+    exampleSupport: {
+      読む: {
+        reading: 'よむ',
+        meaning: 'to read',
+        forms: [
+          ['よめる', 'can read'],
+          ['よめない', 'cannot read'],
+        ],
+      },
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべられる', 'can eat'],
+          ['たべられない', 'cannot eat'],
+        ],
+      },
+      勉強する: {
+        reading: 'べんきょうする',
+        meaning: 'to study',
+        forms: [['べんきょうできる', 'can study']],
+      },
+    },
   }),
   lessonFromGroup('conditional', {
     title: 'Conditionals',
@@ -195,7 +339,7 @@ export const LESSON_SECTIONS = [
     summary:
       'Japanese has several practical if/when tools. たら is broad and event-like, ば is rule-like, and なら sets up “if it is the case that…”',
     build:
-      'たら attaches to the plain past or past-negative. ば uses godan e-row + ば, ichidan stem + れば, and negative なければ. なら follows the plain/dictionary idea.',
+      'Add ら to the plain past or plain past negative: 食べた → 食べたら, 食べなかった → 食べなかったら. ば uses godan e-row + ば, ichidan stem + れば, and negative なければ. なら follows the plain/dictionary idea.',
     variants:
       'Potential, passive, causative, and causative-passive ba forms first make the derived る-form, then change る to れば.',
     watch:
@@ -203,8 +347,34 @@ export const LESSON_SECTIONS = [
     examples: [
       ['食べる', '食べたら / 食べれば', 'past + ら, or stem + れば'],
       ['書く', '書いたら / 書けば', 'past sound change, or e-row + ば'],
-      ['ない', 'なければ / なかったら', 'negative ba and negative tara differ'],
+      ['食べない', '食べなければ / 食べなかったら', 'negative ba and negative tara differ'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべたら', 'if/when (you) eat'],
+          ['たべれば', 'if (you) eat'],
+        ],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [
+          ['かいたら', 'if/when (you) write'],
+          ['かけば', 'if (you) write'],
+        ],
+      },
+      食べない: {
+        reading: 'たべない',
+        meaning: 'do not eat',
+        forms: [
+          ['たべなければ', 'if (you) do not eat'],
+          ['たべなかったら', 'if (you) do not eat'],
+        ],
+      },
+    },
   }),
   lessonFromGroup('progressive', {
     title: 'Progressive and Result State',
@@ -218,10 +388,27 @@ export const LESSON_SECTIONS = [
     watch:
       'Open-ended activity verbs usually mean “is doing”; change-of-state verbs often mean “has become and remains.”',
     examples: [
-      ['読んでいる', 'is reading / has been reading', 'ongoing action'],
-      ['結婚している', 'is married', 'resulting state'],
-      ['食べていません', 'is not eating / has not eaten', 'polite negative'],
+      ['読む', '読んでいる', 'te-form + いる for ongoing action'],
+      ['結婚する', '結婚している', 'te-form + いる for resulting state'],
+      ['食べる', '食べていません', 'te-form + いません for polite negative'],
     ],
+    exampleSupport: {
+      読む: {
+        reading: 'よむ',
+        meaning: 'to read',
+        forms: [['よんでいる', 'is reading / has been reading']],
+      },
+      結婚する: {
+        reading: 'けっこんする',
+        meaning: 'to marry',
+        forms: [['けっこんしている', 'is married']],
+      },
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [['たべていません', 'is not eating (polite)']],
+      },
+    },
   }),
   lessonFromGroup('commands', {
     title: 'Commands and Prohibition',
@@ -229,7 +416,7 @@ export const LESSON_SECTIONS = [
     summary:
       'Commands directly tell someone to act or not act. Their social force matters as much as their formation.',
     build:
-      'Imperative: godan e-row, ichidan stem + ろ, する -> しろ, 来る -> こい. なさい uses the stem before ます + なさい. Prohibition is dictionary form + な.',
+      'Imperative: godan e-row, ichidan stem + ろ, する → しろ, 来る → こい. なさい uses the stem before ます + なさい. Prohibition is dictionary form + な.',
     variants: 'なさい is a firm instruction; the plain imperative and dictionary + な are sharper.',
     watch: 'Direct commands can sound forceful. Use requests when that force is not intended.',
     examples: [
@@ -237,6 +424,26 @@ export const LESSON_SECTIONS = [
       ['食べる', '食べろ', 'ichidan stem + ろ'],
       ['行く', '行くな', 'dictionary form + な prohibits'],
     ],
+    exampleSupport: {
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [
+          ['かけ', 'write! (command)'],
+          ['かきなさい', 'write (firm instruction)'],
+        ],
+      },
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [['たべろ', 'eat! (command)']],
+      },
+      行く: {
+        reading: 'いく',
+        meaning: 'to go',
+        forms: [['いくな', 'don’t go!']],
+      },
+    },
   }),
   lessonFromGroup('requests', {
     title: 'Requests',
@@ -251,6 +458,18 @@ export const LESSON_SECTIONS = [
       ['待つ', '待ってください', 'te-form + ください'],
       ['食べる', '食べないでください', 'plain negative + でください'],
     ],
+    exampleSupport: {
+      待つ: {
+        reading: 'まつ',
+        meaning: 'to wait',
+        forms: [['まってください', 'please wait']],
+      },
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [['たべないでください', 'please do not eat']],
+      },
+    },
   }),
   lessonFromGroup('permission', {
     title: 'Permission',
@@ -260,6 +479,13 @@ export const LESSON_SECTIONS = [
     variants: 'Question intonation turns the same pattern into a request for permission.',
     watch: 'This pattern means may do, not must do.',
     examples: [['入る', '入ってもいい', 'te-form + もいい']],
+    exampleSupport: {
+      入る: {
+        reading: 'はいる',
+        meaning: 'to enter',
+        forms: [['はいってもいい', 'may enter / is allowed to enter']],
+      },
+    },
   }),
   lessonFromGroup('obligation', {
     title: 'Obligation',
@@ -270,14 +496,21 @@ export const LESSON_SECTIONS = [
       'Conversation often shortens the full expression, but the full form makes the structure clear.',
     watch:
       'Build from the negative even though the complete expression has a positive must meaning.',
-    examples: [['行く', '行かなければならない', '行かない -> 行かなければならない']],
+    examples: [['行く', '行かなければならない', '行かない → 行かなければならない']],
+    exampleSupport: {
+      行く: {
+        reading: 'いく',
+        meaning: 'to go',
+        forms: [['いかなければならない', 'must go']],
+      },
+    },
   }),
   lessonFromGroup('passive', {
     title: 'Passive',
     kana: '受身形',
     summary:
       'Passive forms mean “is done by someone” or “was affected by someone’s action.” Japanese also uses passive for unpleasant affected experiences.',
-    build: 'Ichidan: drop る + られる. Godan: a-row + れる. する -> される. 来る -> こられる.',
+    build: 'Ichidan: drop る + られる. Godan: a-row + れる. する → される. 来る → こられる.',
     variants:
       'After you build the passive る-form, conjugate it with the drop-る pattern: られない, られた, られます, られれば.',
     watch:
@@ -287,10 +520,35 @@ export const LESSON_SECTIONS = [
       ['書く', '書かれる', 'godan a-row + れる'],
       ['する', 'される', 'suru passive'],
     ],
+    exampleSupport: {
+      褒める: {
+        reading: 'ほめる',
+        meaning: 'to praise',
+        forms: [['ほめられる', 'be praised']],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [['かかれる', 'be written']],
+      },
+      する: {
+        reading: 'する',
+        meaning: 'to do',
+        forms: [['される', 'be done']],
+      },
+    },
     contextExamples: [
       {
         situation: 'Affected experience',
         japanese: '私は雨に降られました。',
+        parts: [
+          { text: '私', ruby: 'わたし' },
+          { text: 'は' },
+          { text: '雨', ruby: 'あめ' },
+          { text: 'に' },
+          { text: '降', ruby: 'ふ' },
+          { text: 'られました。' },
+        ],
         english: 'I got caught in the rain.',
       },
     ],
@@ -301,9 +559,9 @@ export const LESSON_SECTIONS = [
     summary:
       'Causative forms mean make someone do something or let someone do something. The person made/allowed to act is often marked with に.',
     build:
-      'Long causative: ichidan stem + させる; godan a-row + せる; する -> させる; 来る -> こさせる.',
+      'Long causative: ichidan stem + させる; godan a-row + せる; する → させる; 来る → こさせる.',
     variants:
-      'Long causatives conjugate with the drop-る pattern. Short causative is more casual: ichidan + さす, godan a-row + す, する -> さす, 来る -> こさす; then it behaves like a す-ending godan verb.',
+      'Long causatives conjugate with the drop-る pattern. Short causative is more casual: ichidan + さす, godan a-row + す, する → さす, 来る → こさす; then it behaves like a す-ending godan verb.',
     watch:
       'The short form is common in speech but not always appropriate in formal writing. Use the long form when unsure.',
     examples: [
@@ -311,10 +569,43 @@ export const LESSON_SECTIONS = [
       ['書く', '書かせる / 書かす', 'godan a-row'],
       ['勉強する', '勉強させる', 'compound suru keeps the noun'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべさせる', 'make/let eat'],
+          ['たべさす', 'make/let eat (short)'],
+        ],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [
+          ['かかせる', 'make/let write'],
+          ['かかす', 'make/let write (short)'],
+        ],
+      },
+      勉強する: {
+        reading: 'べんきょうする',
+        meaning: 'to study',
+        forms: [['べんきょうさせる', 'make/let study']],
+      },
+    },
     contextExamples: [
       {
         situation: 'Giving permission',
         japanese: '母は子どもを外で遊ばせました。',
+        parts: [
+          { text: '母', ruby: 'はは' },
+          { text: 'は' },
+          { text: '子', ruby: 'こ' },
+          { text: 'どもを' },
+          { text: '外', ruby: 'そと' },
+          { text: 'で' },
+          { text: '遊', ruby: 'あそ' },
+          { text: 'ばせました。' },
+        ],
         english: 'The mother let her child play outside.',
       },
     ],
@@ -323,9 +614,9 @@ export const LESSON_SECTIONS = [
     title: 'Causative-Passive',
     kana: '使役受身',
     summary:
-      'Causative-passive means “was made to do” or “was forced/allowed into doing.” It combines causative meaning with passive viewpoint.',
+      '“I was made to work overtime by my boss.” The speaker works overtime, and the boss makes them do it. Causative-passive describes the event from the viewpoint of the person made to act.',
     build:
-      'Long form: build the causative and make it passive, usually ending in させられる or せられる. する -> させられる. 来る -> こさせられる.',
+      'Long form: build the causative and make it passive, usually ending in させられる or せられる. する → させられる. 来る → こさせられる.',
     variants:
       'Once formed, treat it with the drop-る pattern for polite, past, negative, and ba forms. Short causative-passive often compresses godan forms to a-row + される: 書かされる.',
     watch:
@@ -335,10 +626,38 @@ export const LESSON_SECTIONS = [
       ['書く', '書かせられる / 書かされる', 'long and common short godan'],
       ['する', 'させられる', 'suru long form'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [['たべさせられる', 'be made to eat']],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [
+          ['かかせられる', 'be made to write'],
+          ['かかされる', 'be made to write (short)'],
+        ],
+      },
+      する: {
+        reading: 'する',
+        meaning: 'to do',
+        forms: [['させられる', 'be made to do']],
+      },
+    },
     contextExamples: [
       {
         situation: 'Unwanted obligation',
         japanese: '私は上司に残業させられました。',
+        parts: [
+          { text: '私', ruby: 'わたし' },
+          { text: 'は' },
+          { text: '上司', ruby: 'じょうし' },
+          { text: 'に' },
+          { text: '残業', ruby: 'ざんぎょう' },
+          { text: 'させられました。' },
+        ],
         english: 'I was made to work overtime by my boss.',
       },
     ],
@@ -350,7 +669,7 @@ export const LESSON_SECTIONS = [
     build:
       'Regular honorific often uses お/ご + the stem before ます + になる. Suru compounds commonly use ご + noun + なさる.',
     variants:
-      'Common verbs have special replacements: 行く/来る/いる -> いらっしゃる, する -> なさる, 言う -> おっしゃる.',
+      'Common verbs have special replacements: 行く/来る/いる → いらっしゃる, する → なさる, 言う → おっしゃる.',
     watch:
       'Keigo is lexical as much as grammatical. Learn the common special verbs, then use the regular pattern for less common verbs.',
     examples: [
@@ -358,10 +677,33 @@ export const LESSON_SECTIONS = [
       ['行く', 'いらっしゃる', 'movement special form'],
       ['待つ', 'お待ちになる', 'regular honorific pattern'],
     ],
+    exampleSupport: {
+      見る: {
+        reading: 'みる',
+        meaning: 'to see',
+        forms: [['ごらんになる', 'see / look (honorific)']],
+      },
+      行く: {
+        reading: 'いく',
+        meaning: 'to go',
+        forms: [['いらっしゃる', 'go / come / be (honorific)']],
+      },
+      待つ: {
+        reading: 'まつ',
+        meaning: 'to wait',
+        forms: [['おまちになる', 'wait (honorific)']],
+      },
+    },
     contextExamples: [
       {
         situation: 'Speaking about a superior',
         japanese: '社長はもうお帰りになりました。',
+        parts: [
+          { text: '社長', ruby: 'しゃちょう' },
+          { text: 'はもうお' },
+          { text: '帰', ruby: 'かえ' },
+          { text: 'りになりました。' },
+        ],
         english: 'The company president has already gone home.',
       },
     ],
@@ -373,18 +715,97 @@ export const LESSON_SECTIONS = [
       'Humble forms lower your own or your in-group’s action to show respect to someone else.',
     build:
       'Regular humble often uses お/ご + the stem before ます + する. Suru compounds commonly use ご + noun + いたす.',
-    variants: 'Common replacements include 行く/来る -> 参る, 見る -> 拝見する, and 言う -> 申す.',
+    variants: 'Common replacements include 行く/来る → 参る, 見る → 拝見する, and 言う → 申す.',
     watch: 'Use humble language for your own side’s action, not the respected person’s action.',
     examples: [
       ['見る', '拝見する', 'humble special form'],
       ['行く', '参る', 'movement special form'],
       ['説明する', 'ご説明いたす', 'humble suru pattern'],
     ],
+    exampleFurigana: true,
+    exampleSupport: {
+      見る: { reading: 'みる', meaning: 'to see', forms: [['はいけんする', 'look at (humble)']] },
+      行く: { reading: 'いく', meaning: 'to go', forms: [['まいる', 'go / come (humble)']] },
+      説明する: {
+        reading: 'せつめいする',
+        meaning: 'to explain',
+        forms: [['ごせつめいいたす', 'explain (humble)']],
+      },
+    },
     contextExamples: [
       {
         situation: 'Offering your action',
         japanese: '私が資料をご説明いたします。',
+        parts: [
+          { text: '私', ruby: 'わたし' },
+          { text: 'が' },
+          { text: '資料', ruby: 'しりょう' },
+          { text: 'をご' },
+          { text: '説明', ruby: 'せつめい' },
+          { text: 'いたします。' },
+        ],
         english: 'I will explain the materials.',
+      },
+    ],
+  }),
+  lessonFromGroup('activity-connectors', {
+    title: 'Connecting actions with たり and ながら',
+    kana: 'たり・ながら',
+    summary:
+      'Use たり to list examples of activities and ながら to describe two actions happening together.',
+    build:
+      'Add り to the plain past form for たり. Remove ます from the polite form and add ながら.',
+    variants: 'A plain past form ending in だ gives だり, as in 読んだり.',
+    watch:
+      'A list of activities with たり usually ends with する. With ながら, the main action comes last.',
+    examples: [
+      ['読む', '読んだり', 'plain past + り'],
+      ['書く', '書きながら', 'stem before ます + ながら'],
+    ],
+    exampleSupport: {
+      読む: {
+        reading: 'よむ',
+        meaning: 'to read',
+        forms: [['よんだり', 'doing things like reading']],
+      },
+      書く: {
+        reading: 'かく',
+        meaning: 'to write',
+        forms: [['かきながら', 'while writing']],
+      },
+    },
+    contextExamples: [
+      {
+        situation: 'Giving examples of activities',
+        japanese: '休みの日は本を読んだり映画を見たりします。',
+        parts: [
+          { text: '休', ruby: 'やす' },
+          { text: 'みの' },
+          { text: '日', ruby: 'ひ' },
+          { text: 'は' },
+          { text: '本', ruby: 'ほん' },
+          { text: 'を' },
+          { text: '読', ruby: 'よ' },
+          { text: 'んだり' },
+          { text: '映画', ruby: 'えいが' },
+          { text: 'を' },
+          { text: '見', ruby: 'み' },
+          { text: 'たりします。' },
+        ],
+        english: 'On my days off, I do things like read books and watch movies.',
+      },
+      {
+        situation: 'Doing two things at once',
+        japanese: '音楽を聞きながら勉強します。',
+        parts: [
+          { text: '音楽', ruby: 'おんがく' },
+          { text: 'を' },
+          { text: '聞', ruby: 'き' },
+          { text: 'きながら' },
+          { text: '勉強', ruby: 'べんきょう' },
+          { text: 'します。' },
+        ],
+        english: 'I study while listening to music.',
       },
     ],
   }),
@@ -396,18 +817,44 @@ export const LESSON_SECTIONS = [
     build:
       'ないで attaches to the plain negative and means without doing or please do not when followed by ください. なくて changes ない to なくて for “not and/because.” ずに is the formal without-doing form.',
     variants:
-      'ずに uses the old negative stem: ichidan stem + ずに, godan a-row + ずに, する -> せずに, 来る -> こずに.',
+      'ずに uses the old negative stem: ichidan stem + ずに, godan a-row + ずに, する → せずに, 来る → こずに.',
     watch:
       'ないで keeps the action undone; なくて often gives a reason or connects adjective-like negatives.',
     examples: [
-      ['食べないで', 'without eating / do not eat', 'negative te'],
-      ['食べなくて', 'not eating and / because not eating', 'negative connective'],
-      ['勉強せずに', 'without studying', 'formal ずに with suru'],
+      ['食べる', '食べないで / 食べなくて', 'without eating vs. not eating and/because'],
+      ['勉強する', '勉強せずに', 'formal ずに with suru'],
     ],
+    exampleSupport: {
+      食べる: {
+        reading: 'たべる',
+        meaning: 'to eat',
+        forms: [
+          ['たべないで', 'without eating / do not eat'],
+          ['たべなくて', 'not eating and / because not eating'],
+        ],
+      },
+      勉強する: {
+        reading: 'べんきょうする',
+        meaning: 'to study',
+        forms: [['べんきょうせずに', 'without studying (formal)']],
+      },
+    },
     contextExamples: [
       {
         situation: 'One action left undone',
         japanese: '朝ご飯を食べないで、学校へ行きました。',
+        parts: [
+          { text: '朝', ruby: 'あさ' },
+          { text: 'ご' },
+          { text: '飯', ruby: 'はん' },
+          { text: 'を' },
+          { text: '食', ruby: 'た' },
+          { text: 'べないで、' },
+          { text: '学校', ruby: 'がっこう' },
+          { text: 'へ' },
+          { text: '行', ruby: 'い' },
+          { text: 'きました。' },
+        ],
         english: 'I went to school without eating breakfast.',
       },
     ],
@@ -420,6 +867,13 @@ export const LESSON_SECTIONS = [
     variants: 'The polite counterpart is commonly でしょう.',
     watch: 'Conjecture changes certainty, not tense or polarity by itself.',
     examples: [['行く', '行くだろう', 'plain form + だろう']],
+    exampleSupport: {
+      行く: {
+        reading: 'いく',
+        meaning: 'to go',
+        forms: [['いくだろう', 'will probably go']],
+      },
+    },
   }),
   lessonFromGroup('adjective-core', {
     title: 'Adjective Core Forms',
@@ -435,6 +889,32 @@ export const LESSON_SECTIONS = [
       ['静か', '静かだった / 静かではない', 'な-adjective base'],
       ['いい', 'よかった / よくない', 'irregular よ stem'],
     ],
+    exampleSupport: {
+      高い: {
+        reading: 'たかい',
+        meaning: 'high / expensive',
+        forms: [
+          ['たかかった', 'was high / expensive'],
+          ['たかくない', 'not high / not expensive'],
+        ],
+      },
+      静か: {
+        reading: 'しずか',
+        meaning: 'quiet',
+        forms: [
+          ['しずかだった', 'was quiet'],
+          ['しずかではない', 'not quiet'],
+        ],
+      },
+      いい: {
+        reading: 'いい',
+        meaning: 'good',
+        forms: [
+          ['よかった', 'was good'],
+          ['よくない', 'not good'],
+        ],
+      },
+    },
   }),
   lessonFromGroup('adjective-connectors', {
     title: 'Adjective Connectors and Modifiers',
@@ -445,6 +925,17 @@ export const LESSON_SECTIONS = [
     variants: 'Negative connectors build from the negative adjective form.',
     watch: 'The adverbial and noun-modifying endings differ for な-adjectives: 静かに and 静かな.',
     examples: [['静か', '静かで / 静かに / 静かな部屋', 'connector, adverb, noun modifier']],
+    exampleSupport: {
+      静か: {
+        reading: 'しずか',
+        meaning: 'quiet',
+        forms: [
+          ['しずかで', 'quiet and…'],
+          ['しずかに', 'quietly'],
+          ['しずかなへや', 'a quiet room'],
+        ],
+      },
+    },
   }),
   lessonFromGroup('adjective-conditionals', {
     title: 'Adjective Conditionals',
@@ -455,6 +946,16 @@ export const LESSON_SECTIONS = [
     variants: 'Negative conditions build from くなければ or ではなければ.',
     watch: 'Choose the conditional based on meaning as well as adjective type.',
     examples: [['高い', '高ければ / 高かったら', 'ば and たら conditions']],
+    exampleSupport: {
+      高い: {
+        reading: 'たかい',
+        meaning: 'high / expensive',
+        forms: [
+          ['たかければ', 'if it is high / expensive'],
+          ['たかかったら', 'if/when it is high / expensive'],
+        ],
+      },
+    },
   }),
   lessonFromGroup('adjective-patterns', {
     title: 'Adjective Patterns',
@@ -464,6 +965,17 @@ export const LESSON_SECTIONS = [
     variants: 'い-adjectives usually use the stem without い; な-adjectives use the base.',
     watch: 'For いい, use the irregular よ stem: よさそう.',
     examples: [['高い', '高そう / 高すぎる / 高くなる', 'looks high, too high, becomes high']],
+    exampleSupport: {
+      高い: {
+        reading: 'たかい',
+        meaning: 'high / expensive',
+        forms: [
+          ['たかそう', 'looks expensive'],
+          ['たかすぎる', 'too expensive'],
+          ['たかくなる', 'become expensive'],
+        ],
+      },
+    },
   }),
 ];
 
@@ -494,6 +1006,7 @@ export const LESSON_TRACKS = [
       'potential',
       'conditional',
       'progressive',
+      'activity-connectors',
       'commands',
       'requests',
       'permission',

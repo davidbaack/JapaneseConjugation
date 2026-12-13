@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChatPanel } from '../components/ChatPanel.jsx';
 import { GodanRowChart } from '../components/GodanRowChart.jsx';
-import { IconBook, IconList, IconRefresh, IconSpark } from '../components/Icons.jsx';
+import {
+  IconBook,
+  IconChat,
+  IconChevronDown,
+  IconRefresh,
+  IconSearch,
+  IconSpark,
+  IconX,
+} from '../components/Icons.jsx';
+import { ScriptDisplayParts } from '../components/ScriptDisplay.jsx';
 import { getTypeInfo } from '../data/conjugationTypes.js';
+import { practiceCategoryForType, regularPracticeTypeIds } from '../data/practiceTaxonomy.js';
 import {
   FOUNDATION_CARDS,
   LESSON_SECTIONS,
@@ -15,16 +26,51 @@ import {
   buildRuleReviewRecommendation,
 } from '../utils/reviewRecommendations.js';
 import { parseFormationKeysHash } from '../utils/formationKeys.js';
+import { resolveDisplayScripts } from '../utils/practicePrefs.js';
+import BeginnerTerms from '../components/BeginnerTerms.jsx';
 
-function TypeChip({ id }) {
-  const type = getTypeInfo(id);
+function LessonExampleWord({ text, reading = '', meaning = '', furigana = null }) {
+  const hasReading = reading && reading !== text;
   return (
-    <span
-      title={type.hint}
-      className="inline-flex items-center rounded-md border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 px-2 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300"
+    <div>
+      <div lang={/[\u3040-\u30ff\u3400-\u9fff]/u.test(text) ? 'ja' : undefined}>
+        {furigana && hasReading ? <ScriptDisplayParts parts={[{ text, ruby: reading }]} /> : text}
+      </div>
+      {furigana === null && hasReading ? (
+        <div lang="ja" className="mt-0.5 text-xs font-normal text-stone-600 dark:text-stone-400">
+          {reading}
+        </div>
+      ) : null}
+      {meaning ? (
+        <div className="mt-1 text-xs font-normal text-stone-600 dark:text-stone-400">{meaning}</div>
+      ) : null}
+    </div>
+  );
+}
+
+function TypeChip({ id, onGuide }) {
+  const type = getTypeInfo(id);
+  const guide = !practiceCategoryForType(id) && onGuide;
+  const Element = guide ? 'button' : 'span';
+  return (
+    <Element
+      {...(guide
+        ? { type: 'button', onClick: () => onGuide(id), 'aria-label': `Guide ${type.label}` }
+        : {})}
+      title={guide ? `Open ${type.label} in Guide` : type.hint}
+      className={
+        guide
+          ? 'inline-flex min-h-8 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70'
+          : 'inline-flex items-center rounded-md border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 px-2.5 py-1 text-xs font-medium text-stone-600 dark:text-stone-300'
+      }
     >
-      {type.label}
-    </span>
+      <span>{type.label}</span>
+      {guide && (
+        <span aria-hidden="true" className="text-[10px] opacity-80">
+          → Guide
+        </span>
+      )}
+    </Element>
   );
 }
 
@@ -35,7 +81,7 @@ function PracticeCardReturnPanel({ focus, onGuide, onPractice, onDismiss }) {
   return (
     <section
       aria-label="Missed Practice card"
-      className="mb-4 rounded-xl border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-900/70 dark:bg-amber-950/20"
+      className="sticky top-2 z-20 mb-4 rounded-xl border border-amber-200 bg-amber-50/95 p-3 shadow-sm backdrop-blur-xs dark:border-amber-900/70 dark:bg-amber-950/90"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -70,14 +116,16 @@ function PracticeCardReturnPanel({ focus, onGuide, onPractice, onDismiss }) {
             <IconSpark className="h-4 w-4" />
             Guide this form
           </button>
-          <button
-            type="button"
-            onClick={() => onPractice?.(focus)}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
-          >
-            <IconRefresh className="h-4 w-4" />
-            Practice this form
-          </button>
+          {practiceCategoryForType(focus?.typeId) && (
+            <button
+              type="button"
+              onClick={() => onPractice?.(focus)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+            >
+              <IconRefresh className="h-4 w-4" />
+              Practice this form
+            </button>
+          )}
           <button
             type="button"
             onClick={onDismiss}
@@ -140,14 +188,15 @@ function TrackCard({ track, lessons, onLearnLesson, onPracticeLesson, onPractice
       <p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-stone-300">
         {track.summary}
       </p>
-      <div className="mt-3 flex items-center justify-between gap-3 text-xs text-stone-600 dark:text-stone-400">
+      <div className="mt-3 flex items-center justify-between gap-3 text-xs tabular-nums text-stone-600 dark:text-stone-400">
         <span>{lessons.length} lessons</span>
         <span>Covers {formCount} form types</span>
       </div>
 
-      <details className="mt-3 rounded-xl border border-white/70 bg-white/60 dark:border-stone-800 dark:bg-stone-950/60">
-        <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-stone-700 dark:text-stone-200">
-          Start with one of {lessons.length} lessons
+      <details className="group mt-3 rounded-xl border border-white/70 bg-white/60 dark:border-stone-800 dark:bg-stone-950/60">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-semibold text-stone-700 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
+          <span>Start with one of {lessons.length} lessons</span>
+          <IconChevronDown className="h-4 w-4 shrink-0 text-stone-500 transition-transform group-open:rotate-180 dark:text-stone-400" />
         </summary>
         <ol className="space-y-2 border-t border-stone-200/70 p-2 dark:border-stone-800">
           {lessons.map((lesson, index) => (
@@ -157,7 +206,7 @@ function TrackCard({ track, lessons, onLearnLesson, onPracticeLesson, onPractice
             >
               <div className="flex gap-3">
                 <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${styles.step}`}
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${styles.step}`}
                 >
                   {index + 1}
                 </span>
@@ -165,8 +214,8 @@ function TrackCard({ track, lessons, onLearnLesson, onPracticeLesson, onPractice
                   <div className="font-semibold text-stone-900 dark:text-stone-100">
                     {lesson.title}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-stone-600 dark:text-stone-400">
-                    Learn the rule, then practice the forms while they are fresh.
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-600 dark:text-stone-400">
+                    {lesson.summary}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <a
@@ -181,7 +230,9 @@ function TrackCard({ track, lessons, onLearnLesson, onPracticeLesson, onPractice
                       onClick={() => onPracticeLesson(lesson)}
                       className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${styles.primaryButton}`}
                     >
-                      Practice this lesson
+                      {regularPracticeTypeIds(lesson.typeIds).length
+                        ? 'Practice this lesson'
+                        : 'Guide this lesson'}
                     </button>
                   </div>
                 </div>
@@ -215,6 +266,11 @@ function lessonMatches(lesson, query) {
     lesson.variants,
     lesson.watch,
     ...lesson.examples.flat(),
+    ...Object.values(lesson.exampleSupport || {}).flatMap((example) => [
+      example.reading,
+      example.meaning,
+      ...example.forms.flat(),
+    ]),
     ...lesson.typeIds.map((id) => {
       const type = getTypeInfo(id);
       return `${type.label} ${type.hint}`;
@@ -227,18 +283,25 @@ function lessonMatches(lesson, query) {
 
 export default function LessonsView() {
   const {
+    activeGeminiKey: geminiKey,
     addReviewRecommendation,
     allWords,
     clearLearnFocus,
     learnFocus,
     openGuideForRule,
+    practicePrefs,
+    practiceWord,
     setTab,
     startReviewRecommendation,
   } = useApp();
+  const { kanji, kana } = resolveDisplayScripts(practicePrefs);
+  const showFurigana = !!practicePrefs?.furigana && kanji && kana;
   const [query, setQuery] = useState('');
   const [showFormationKeys, setShowFormationKeys] = useState(false);
   const [formationKeyHighlight, setFormationKeyHighlight] = useState({ ending: '', row: '' });
   const [openLessonIds, setOpenLessonIds] = useState(() => new Set());
+  const [closedInSearchIds, setClosedInSearchIds] = useState(() => new Set());
+  const [openAiLessonIds, setOpenAiLessonIds] = useState(() => new Set());
   const lessonRefs = useRef(new Map());
   const lessonMap = useMemo(
     () => new Map(LESSON_SECTIONS.map((lesson) => [lesson.groupId, lesson])),
@@ -292,6 +355,7 @@ export default function LessonsView() {
     if (!lesson) return;
 
     const timer = window.setTimeout(() => {
+      if (document.activeElement?.getAttribute('role') === 'tab') return;
       lesson.scrollIntoView({ behavior: 'smooth', block: 'start' });
       try {
         lesson.focus({ preventScroll: true });
@@ -304,7 +368,20 @@ export default function LessonsView() {
   }, [focusedLessonGroupId, openLessonIds, searchActive, filteredLessons]);
 
   function sendLessonRecommendation(lesson, options = {}) {
-    const recommendation = buildLessonReviewRecommendation(lesson, allWords, options);
+    const typeIds = regularPracticeTypeIds(lesson.typeIds);
+    if (!typeIds.length) {
+      openGuideForRule?.(null, lesson.typeIds[0], {
+        source: 'learn',
+        lessonGroupId: lesson.groupId,
+        lessonTitle: lesson.title,
+      });
+      return;
+    }
+    const recommendation = buildLessonReviewRecommendation(
+      { ...lesson, typeIds },
+      allWords,
+      options,
+    );
     if (!recommendation) return;
     clearLearnFocus?.();
     if (startReviewRecommendation?.(recommendation)) return;
@@ -336,6 +413,15 @@ export default function LessonsView() {
 
   function practiceFocusedRule(focus) {
     if (!focus) return;
+    if (!practiceCategoryForType(focus.typeId)) {
+      guideFocusedRule(focus);
+      return;
+    }
+    if (focus.word && practiceWord) {
+      practiceWord(focus.word, focus.typeId, { source: 'learn-return' });
+      clearLearnFocus?.();
+      return;
+    }
     const recommendation = buildRuleReviewRecommendation(focus, allWords, {
       suggestedCount: 8,
       wordLimit: 10,
@@ -348,6 +434,10 @@ export default function LessonsView() {
   }
 
   function openLesson(groupId) {
+    if (query) {
+      setQuery('');
+      setClosedInSearchIds(new Set());
+    }
     setOpenLessonIds((prev) => {
       const next = new Set(prev);
       next.add(groupId);
@@ -356,6 +446,15 @@ export default function LessonsView() {
   }
 
   function toggleLesson(groupId) {
+    if (searchActive) {
+      setClosedInSearchIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(groupId)) next.delete(groupId);
+        else next.add(groupId);
+        return next;
+      });
+      return;
+    }
     setOpenLessonIds((prev) => {
       const next = new Set(prev);
       if (next.has(groupId)) {
@@ -373,17 +472,27 @@ export default function LessonsView() {
         <div className="max-w-2xl">
           <div className="flex items-center gap-2 text-sm font-medium text-indigo-600 dark:text-indigo-400">
             <IconBook className="w-4 h-4" />
-            Lessons
+            Learn
           </div>
           <h2 className="mt-1 text-2xl font-semibold tracking-tight text-stone-950 dark:text-stone-50">
             Conjugation formation guide
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-stone-300">
-            Follow a track when you want a learning path, or use the reference sections when you
-            need a specific rule. Each lesson can select its matching forms in Practice.
+            Follow a track when you want a learning path, or search the rule index when you need a
+            specific form. Each lesson can select its matching forms in Practice.
           </p>
         </div>
       </section>
+
+      <details className="group rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-stone-700 dark:text-stone-200 [&::-webkit-details-marker]:hidden">
+          <span>What do dictionary, plain, ichidan and godan mean?</span>
+          <IconChevronDown className="h-4 w-4 shrink-0 text-stone-500 transition-transform group-open:rotate-180 dark:text-stone-400" />
+        </summary>
+        <div className="border-t border-stone-100 p-4 dark:border-stone-800">
+          <BeginnerTerms />
+        </div>
+      </details>
 
       {learnFocus?.source === 'practice-result' && learnFocus?.lessonGroupId && (
         <PracticeCardReturnPanel
@@ -408,7 +517,7 @@ export default function LessonsView() {
             </p>
           </div>
         </div>
-        <div className="grid gap-3 xl:grid-cols-3">
+        <div className="grid gap-3 lg:grid-cols-3">
           {trackRows.map(({ track, lessons }) => (
             <TrackCard
               key={track.id}
@@ -423,38 +532,53 @@ export default function LessonsView() {
       </section>
 
       <div className="space-y-4">
-        <aside>
-          <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-3">
+        <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-3.5">
+          <div className="flex items-baseline justify-between gap-2">
             <label
               htmlFor="lesson-search"
-              className="block text-xs font-semibold uppercase tracking-wide text-stone-600"
+              className="block text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-stone-400"
             >
               Find a rule
             </label>
+            {searchActive && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="text-xs tabular-nums text-stone-500 dark:text-stone-400"
+              >
+                {filteredLessons.length} {filteredLessons.length === 1 ? 'lesson' : 'lessons'}
+              </span>
+            )}
+          </div>
+          <div className="relative mt-2">
+            <IconSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
             <input
               id="lesson-search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setClosedInSearchIds(new Set());
+              }}
               placeholder="potential, て, passive..."
-              className="mt-2 w-full rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 px-3 py-2 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:focus:ring-indigo-950"
+              className="w-full rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 py-2 pl-9 pr-9 text-sm text-stone-900 dark:text-stone-100 transition focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500/40"
             />
-            <nav className="mt-3" aria-label="Lesson reference">
-              <a
-                href="#formation-keys"
+            {searchActive && (
+              <button
+                type="button"
                 onClick={() => {
-                  setShowFormationKeys(true);
-                  setFormationKeyHighlight({ ending: '', row: '' });
+                  setQuery('');
+                  setClosedInSearchIds(new Set());
                 }}
-                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-50 dark:text-stone-300 dark:hover:bg-stone-800"
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-800 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
               >
-                <IconList className="w-4 h-4 text-indigo-600" />
-                Formation keys
-              </a>
-            </nav>
+                <IconX className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-        </aside>
+        </div>
 
-        <main className="space-y-4">
+        <div className="space-y-4">
           <section
             id="formation-keys"
             className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-5"
@@ -467,8 +591,9 @@ export default function LessonsView() {
               <button
                 type="button"
                 aria-expanded={showFormationKeys}
+                aria-controls="formation-keys-panel"
                 onClick={() => setShowFormationKeys((current) => !current)}
-                className="inline-flex items-center justify-center rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-200 dark:hover:bg-indigo-950/25"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-200 dark:hover:bg-indigo-950/25"
               >
                 {showFormationKeys ? 'Hide keys' : 'Open keys'}
               </button>
@@ -479,7 +604,7 @@ export default function LessonsView() {
             </p>
 
             {showFormationKeys && (
-              <>
+              <div id="formation-keys-panel">
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   {FOUNDATION_CARDS.map((card) => (
                     <div
@@ -522,12 +647,21 @@ export default function LessonsView() {
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[28rem] text-sm">
-                        <thead className="text-left text-xs uppercase tracking-wide text-stone-600">
+                        <caption className="sr-only">Te and ta sound changes</caption>
+                        <thead className="text-left text-xs uppercase tracking-wide text-stone-600 dark:text-stone-400">
                           <tr>
-                            <th className="px-4 py-2 font-medium">ending</th>
-                            <th className="px-4 py-2 font-medium">て</th>
-                            <th className="px-4 py-2 font-medium">た</th>
-                            <th className="px-4 py-2 font-medium">example</th>
+                            <th scope="col" className="px-4 py-2 font-medium">
+                              ending
+                            </th>
+                            <th scope="col" className="px-4 py-2 font-medium">
+                              て
+                            </th>
+                            <th scope="col" className="px-4 py-2 font-medium">
+                              た
+                            </th>
+                            <th scope="col" className="px-4 py-2 font-medium">
+                              example
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -582,12 +716,21 @@ export default function LessonsView() {
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[34rem] text-sm">
-                        <thead className="text-left text-xs uppercase tracking-wide text-stone-600">
+                        <caption className="sr-only">Ru-verb masu diagnostic examples</caption>
+                        <thead className="text-left text-xs uppercase tracking-wide text-stone-600 dark:text-stone-400">
                           <tr>
-                            <th className="px-3 py-2 font-medium">dictionary</th>
-                            <th className="px-3 py-2 font-medium">ます form</th>
-                            <th className="px-3 py-2 font-medium">class</th>
-                            <th className="px-3 py-2 font-medium">why</th>
+                            <th scope="col" className="px-3 py-2 font-medium">
+                              dictionary
+                            </th>
+                            <th scope="col" className="px-3 py-2 font-medium">
+                              ます form
+                            </th>
+                            <th scope="col" className="px-3 py-2 font-medium">
+                              class
+                            </th>
+                            <th scope="col" className="px-3 py-2 font-medium">
+                              why
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -626,17 +769,16 @@ export default function LessonsView() {
                     </div>
                   </div>
                 </div>
-              </>
+              </div>
             )}
           </section>
 
           {filteredLessons.map((lesson) => {
-            const isOpen = searchActive || openLessonIds.has(lesson.groupId);
-            const toggleLabel = searchActive
-              ? 'Search match'
-              : isOpen
-                ? 'Hide lesson'
-                : 'Learn this';
+            const isOpen = searchActive
+              ? !closedInSearchIds.has(lesson.groupId)
+              : openLessonIds.has(lesson.groupId);
+            const toggleLabel = isOpen ? 'Hide lesson' : 'Learn this';
+            const aiOpen = openAiLessonIds.has(lesson.groupId);
 
             return (
               <article
@@ -671,9 +813,8 @@ export default function LessonsView() {
                     type="button"
                     aria-expanded={isOpen}
                     aria-controls={`lesson-panel-${lesson.groupId}`}
-                    disabled={searchActive}
                     onClick={() => toggleLesson(lesson.groupId)}
-                    className="inline-flex items-center justify-center rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:border-indigo-300 hover:bg-indigo-50 disabled:cursor-default disabled:opacity-70 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-200 dark:hover:bg-indigo-950/25"
+                    className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-200 dark:hover:bg-indigo-950/25"
                   >
                     {toggleLabel}
                   </button>
@@ -690,8 +831,9 @@ export default function LessonsView() {
                             Learn this, then practice this
                           </div>
                           <p className="mt-1 text-sm text-stone-600 dark:text-stone-300">
-                            Read the rule below, then send these forms to Practice for active
-                            recall.
+                            {regularPracticeTypeIds(lesson.typeIds).length
+                              ? 'Read the rule below, then practice its category.'
+                              : 'Read the rule below, then try an exercise in Guide.'}
                           </p>
                         </div>
                         <button
@@ -700,7 +842,9 @@ export default function LessonsView() {
                           className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
                         >
                           <IconRefresh className="w-4 h-4" />
-                          Practice this
+                          {regularPracticeTypeIds(lesson.typeIds).length
+                            ? 'Practice this'
+                            : 'Guide this'}
                         </button>
                       </div>
                     </div>
@@ -732,35 +876,66 @@ export default function LessonsView() {
                       </div>
                     </div>
 
-                    <div className="mt-4 overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
+                    <div className="mt-4 overflow-x-auto rounded-xl border border-stone-200 dark:border-stone-800">
                       <table className="w-full text-sm">
-                        <thead className="bg-stone-50 dark:bg-stone-950 text-left text-xs uppercase tracking-wide text-stone-600">
+                        <caption className="sr-only">{lesson.title} examples</caption>
+                        <thead className="bg-stone-50 dark:bg-stone-950 text-left text-xs uppercase tracking-wide text-stone-600 dark:text-stone-400">
                           <tr>
-                            <th className="px-4 py-2 font-medium">base</th>
-                            <th className="px-4 py-2 font-medium">forms</th>
-                            <th className="px-4 py-2 font-medium hidden sm:table-cell">why</th>
+                            <th scope="col" className="px-4 py-2 font-medium">
+                              base
+                            </th>
+                            <th scope="col" className="px-4 py-2 font-medium">
+                              forms
+                            </th>
+                            <th scope="col" className="px-4 py-2 font-medium hidden sm:table-cell">
+                              why
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                          {lesson.examples.map(([base, forms, why]) => (
-                            <tr key={`${lesson.groupId}-${base}`}>
-                              <td
-                                lang="ja"
-                                className="px-4 py-2 font-semibold text-stone-900 dark:text-stone-100"
-                              >
-                                {base}
-                              </td>
-                              <td
-                                lang="ja"
-                                className="px-4 py-2 text-stone-700 dark:text-stone-300"
-                              >
-                                {forms}
-                              </td>
-                              <td className="px-4 py-2 text-stone-600 hidden sm:table-cell">
-                                {why}
-                              </td>
-                            </tr>
-                          ))}
+                          {lesson.examples.map(([base, forms, why]) => {
+                            const support = lesson.exampleSupport?.[base];
+                            return (
+                              <tr key={`${lesson.groupId}-${base}`}>
+                                <td className="px-4 py-3 align-top font-semibold text-stone-900 dark:text-stone-100">
+                                  <LessonExampleWord
+                                    text={base}
+                                    reading={support?.reading}
+                                    meaning={support?.meaning}
+                                    furigana={lesson.exampleFurigana ? showFurigana : null}
+                                  />
+                                </td>
+                                <td className="px-4 py-3 align-top text-stone-700 dark:text-stone-300">
+                                  {support ? (
+                                    <div className="space-y-3">
+                                      {forms.split(' / ').map((form, index) => (
+                                        <LessonExampleWord
+                                          key={form}
+                                          text={form}
+                                          reading={support.forms[index]?.[0]}
+                                          meaning={support.forms[index]?.[1]}
+                                          furigana={lesson.exampleFurigana ? showFurigana : null}
+                                        />
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <LessonExampleWord text={forms} />
+                                  )}
+                                  {why && (
+                                    <div className="mt-2 border-t border-stone-100 pt-1.5 text-xs text-stone-600 dark:border-stone-800 dark:text-stone-400 sm:hidden">
+                                      <span className="font-semibold text-stone-700 dark:text-stone-300">
+                                        Why:{' '}
+                                      </span>
+                                      {why}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 align-top text-stone-600 dark:text-stone-400 hidden sm:table-cell">
+                                  {why}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -783,7 +958,11 @@ export default function LessonsView() {
                                 lang="ja"
                                 className="mt-2 text-base font-semibold leading-relaxed text-stone-950 dark:text-stone-50"
                               >
-                                {example.japanese}
+                                {showFurigana && example.parts ? (
+                                  <ScriptDisplayParts parts={example.parts} />
+                                ) : (
+                                  example.japanese
+                                )}
                               </p>
                               <p className="mt-1 text-sm text-stone-700 dark:text-stone-300">
                                 {example.english}
@@ -796,17 +975,62 @@ export default function LessonsView() {
 
                     <div className="mt-4">
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <div className="text-xs font-semibold uppercase tracking-wide text-stone-600">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-stone-400">
                           Forms covered
                         </div>
-                        <div className="text-xs text-stone-600">{lesson.typeIds.length} total</div>
+                        <div className="text-xs tabular-nums text-stone-600 dark:text-stone-400">
+                          {lesson.typeIds.length} total
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {lesson.typeIds.map((id) => (
-                          <TypeChip key={id} id={id} />
+                          <TypeChip
+                            key={id}
+                            id={id}
+                            onGuide={(typeId) =>
+                              openGuideForRule?.(null, typeId, {
+                                source: 'learn',
+                                lessonGroupId: lesson.groupId,
+                                lessonTitle: lesson.title,
+                              })
+                            }
+                          />
                         ))}
                       </div>
                     </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-4 dark:border-stone-800">
+                      <button
+                        type="button"
+                        onClick={() => sendLessonRecommendation(lesson)}
+                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700"
+                      >
+                        <IconRefresh className="w-4 h-4" />
+                        {regularPracticeTypeIds(lesson.typeIds).length
+                          ? `Practice ${lesson.title}`
+                          : `Guide ${lesson.title}`}
+                      </button>
+                      {geminiKey && !aiOpen && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenAiLessonIds((prev) => new Set(prev).add(lesson.groupId))
+                          }
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-900 dark:bg-stone-950 dark:text-indigo-300 dark:hover:bg-indigo-950/30"
+                        >
+                          <IconChat className="h-4 w-4" />
+                          Ask AI about this rule
+                        </button>
+                      )}
+                    </div>
+                    {geminiKey && aiOpen && (
+                      <ChatPanel
+                        mode="lesson"
+                        lesson={lesson}
+                        geminiKey={geminiKey}
+                        practicePrefs={practicePrefs}
+                      />
+                    )}
                   </div>
                 )}
               </article>
@@ -819,14 +1043,18 @@ export default function LessonsView() {
                 No lesson matched that search.
               </div>
               <button
-                onClick={() => setQuery('')}
-                className="mt-3 rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-600 transition hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800"
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setClosedInSearchIds(new Set());
+                }}
+                className="mt-3 min-h-10 rounded-lg border border-stone-200 px-3 py-2 text-sm text-stone-600 transition hover:bg-stone-50 dark:border-stone-800 dark:text-stone-300 dark:hover:bg-stone-800"
               >
                 Clear search
               </button>
             </div>
           )}
-        </main>
+        </div>
       </div>
     </div>
   );

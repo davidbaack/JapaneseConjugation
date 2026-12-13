@@ -1,5 +1,4 @@
-import React, { Suspense } from 'react';
-import AuthModal from './components/AuthModal.jsx';
+import React, { Suspense, useEffect, useState } from 'react';
 import HorizontalTabList from './components/HorizontalTabList.jsx';
 import ViewSkeleton from './components/Skeleton.jsx';
 import UpdatePrompt from './components/UpdatePrompt.jsx';
@@ -17,6 +16,7 @@ const LessonsView = React.lazy(() => import('./views/LessonsView.jsx'));
 const PracticeLabView = React.lazy(() => import('./views/PracticeLabView.jsx'));
 const ToolsView = React.lazy(() => import('./views/ToolsView.jsx'));
 const SettingsView = React.lazy(() => import('./views/SettingsView.jsx'));
+const AuthModal = React.lazy(() => import('./components/AuthModal.jsx'));
 const DevHistoryPanel = import.meta.env.DEV
   ? React.lazy(() => import('./components/DevHistoryPanel.jsx'))
   : null;
@@ -28,6 +28,7 @@ function AppShell() {
     tab,
     setTab,
     showAuthModal,
+    authReturnFocusRef,
     setShowAuthModal,
     supabase,
     supabaseConfigured,
@@ -38,49 +39,69 @@ function AppShell() {
     localPersistenceBlocked,
   } = useApp();
 
+  // Fetch sign-in UI on its first opening, then retain its existing form state
+  // across closes just as the eagerly mounted dialog did.
+  const [authRequested, setAuthRequested] = useState(false);
+  useEffect(() => {
+    if (showAuthModal) setAuthRequested(true);
+  }, [showAuthModal]);
+
   const { tabProps, panelProps } = useTablist(TABS, tab, setTab);
-  const shellWidthClass = tab === 'practice' ? 'max-w-[80rem]' : 'max-w-4xl';
+  const contentWidthClass = tab === 'practice' ? '' : 'mx-auto max-w-4xl';
 
   return (
     <div
-      className="min-h-screen bg-stone-50 dark:bg-stone-950 text-stone-800 dark:text-stone-200 transition-colors duration-200"
+      className="min-h-screen bg-stone-50 dark:bg-stone-950 text-stone-800 dark:text-stone-200"
       style={{ fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif' }}
     >
-      <div className={`${shellWidthClass} mx-auto px-4 py-3 sm:py-6`}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      <div className="mx-auto max-w-6xl px-4 py-3 sm:py-6">
         <header className="mb-2 min-[360px]:mb-4 sm:mb-6">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
               {t('app.title')}{' '}
-              <span className="text-stone-500 dark:text-stone-400 font-normal">形屋</span>{' '}
+              <span lang="ja" className="text-stone-600 dark:text-stone-400 font-normal">
+                形屋
+              </span>{' '}
               <span className="max-[359px]:hidden">
-                <span className="text-stone-400 font-normal">·</span>{' '}
+                <span aria-hidden="true" className="text-stone-400 font-normal">
+                  ·
+                </span>{' '}
                 <span className="font-normal">{t('app.subtitle')}</span>
               </span>
             </h1>
           </div>
         </header>
-        <HorizontalTabList
-          activeId={tab}
-          ariaLabel="App sections"
-          as="nav"
-          wrapperClassName="mb-3"
-          className="flex flex-nowrap gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white p-1 [scrollbar-width:thin] dark:border-stone-800 dark:bg-stone-900"
-        >
-          {TABS.map((id) => (
-            <button
-              key={id}
-              {...tabProps(id)}
-              onClick={() => setTab(id)}
-              className={`min-w-[5.25rem] shrink-0 px-3 py-2 text-sm transition sm:flex-1 rounded-lg ${
-                tab === id
-                  ? 'bg-stone-800 dark:bg-indigo-700 text-white font-semibold'
-                  : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
-              }`}
-            >
-              {t(`nav.${id}`)}
-            </button>
-          ))}
-        </HorizontalTabList>
+        <UpdatePrompt />
+        <nav aria-label="App sections" className="mb-3">
+          <HorizontalTabList
+            activeId={tab}
+            ariaLabel="App sections"
+            as="div"
+            className="flex flex-nowrap gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white p-1 [scrollbar-width:thin] dark:border-stone-800 dark:bg-stone-900"
+          >
+            {TABS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                {...tabProps(id)}
+                onClick={() => setTab(id)}
+                className={`min-w-[5.25rem] shrink-0 px-3 py-2 text-sm font-medium sm:flex-1 rounded-lg ${
+                  tab === id
+                    ? 'bg-stone-800 dark:bg-indigo-700 text-white font-semibold'
+                    : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
+                }`}
+              >
+                {t(`nav.${id}`)}
+              </button>
+            ))}
+          </HorizontalTabList>
+        </nav>
         {dataRecoveryError && (
           <div
             role="alert"
@@ -103,28 +124,46 @@ function AppShell() {
             </button>
           </div>
         )}
-        <Suspense fallback={<ViewSkeleton />}>
-          <div {...panelProps(tab)}>
-            {tab === 'practice' && <StudyView />}
-            {tab === 'guide' && <GuideView />}
-            {tab === 'stats' && <StatsView />}
-            {tab === 'learn' && <LessonsView />}
-            {tab === 'drills' && <PracticeLabView />}
-            {tab === 'tools' && <ToolsView />}
-            {tab === 'settings' && <SettingsView />}
-          </div>
-        </Suspense>
+        <main id="main-content" tabIndex={-1} className="focus:outline-none">
+          <Suspense fallback={<ViewSkeleton />}>
+            <div {...panelProps(tab)} className={contentWidthClass}>
+              {tab === 'practice' && <StudyView />}
+              {tab === 'guide' && <GuideView />}
+              {tab === 'stats' && <StatsView />}
+              {tab === 'learn' && <LessonsView />}
+              {tab === 'drills' && <PracticeLabView />}
+              {tab === 'tools' && <ToolsView />}
+              {tab === 'settings' && <SettingsView />}
+            </div>
+          </Suspense>
+        </main>
       </div>
-      <AuthModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        supabase={supabase}
-        configured={supabaseConfigured}
-        clientStatus={supabaseStatus}
-        clientError={supabaseError}
-        onRetryClient={retrySupabase}
-      />
-      <UpdatePrompt />
+      {(authRequested || showAuthModal) && (
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-4 backdrop-blur-xs"
+            >
+              <div className="rounded-2xl border border-stone-200 bg-white px-5 py-4 text-sm font-medium text-stone-700 shadow-lg dark:border-stone-800 dark:bg-stone-900 dark:text-stone-200">
+                Opening sign-in…
+              </div>
+            </div>
+          }
+        >
+          <AuthModal
+            isOpen={showAuthModal}
+            onClose={() => setShowAuthModal(false)}
+            supabase={supabase}
+            configured={supabaseConfigured}
+            clientStatus={supabaseStatus}
+            clientError={supabaseError}
+            onRetryClient={retrySupabase}
+            returnFocusRef={authReturnFocusRef}
+          />
+        </Suspense>
+      )}
       {DevHistoryPanel && (
         <Suspense fallback={null}>
           <DevHistoryPanel />

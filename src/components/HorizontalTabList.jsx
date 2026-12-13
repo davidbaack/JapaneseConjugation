@@ -82,22 +82,31 @@ export default function HorizontalTabList({
 
   return (
     <div className={`relative min-w-0 ${wrapperClassName}`}>
-      <TabListElement ref={listRef} role="tablist" aria-label={ariaLabel} className={className}>
+      <TabListElement
+        ref={listRef}
+        role="tablist"
+        aria-label={ariaLabel}
+        className={`relative ${className}`}
+      >
         {children}
       </TabListElement>
       {edges.canScrollLeft && (
         <span
           aria-hidden="true"
           data-testid="horizontal-tab-cue-left"
-          className={`pointer-events-none absolute inset-y-px left-px z-10 w-8 rounded-l-xl bg-gradient-to-r ${fadeClassName} to-transparent`}
-        />
+          className={`pointer-events-none absolute inset-y-px left-px z-10 flex w-8 items-center justify-start rounded-l-xl bg-gradient-to-r ${fadeClassName} to-transparent pl-1 text-xs font-semibold text-stone-400 dark:text-stone-500`}
+        >
+          ‹
+        </span>
       )}
       {edges.canScrollRight && (
         <span
           aria-hidden="true"
           data-testid="horizontal-tab-cue-right"
-          className={`pointer-events-none absolute inset-y-px right-px z-10 w-8 rounded-r-xl bg-gradient-to-l ${fadeClassName} to-transparent`}
-        />
+          className={`pointer-events-none absolute inset-y-px right-px z-10 flex w-8 items-center justify-end rounded-r-xl bg-gradient-to-l ${fadeClassName} to-transparent pr-1 text-xs font-semibold text-stone-400 dark:text-stone-500`}
+        >
+          ›
+        </span>
       )}
     </div>
   );

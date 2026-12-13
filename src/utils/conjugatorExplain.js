@@ -9,6 +9,8 @@ import {
   conjugateAdjective,
   conjugateItem,
   getConjugationParts,
+  getSpecialKeigoBase,
+  politeKeigoForm,
   adjectiveStem,
   A_ROW,
   I_ROW,
@@ -25,6 +27,41 @@ import { groupConfusionFeedback } from './answerFeedbackCopy.js';
 
 export function getOfflineTemplateSentence(word, type) {
   return buildOfflineCuedCloze(word, type);
+}
+
+function specialKeigoTeaching(item, type) {
+  const base = getSpecialKeigoBase(item, type);
+  if (!base) return null;
+  const kind = type.startsWith('humble') ? 'humble' : 'honorific';
+  const isPolite = type.endsWith('-polite');
+  const result = isPolite ? politeKeigoForm(base) : base;
+  if (!result) return null;
+  const source = item.reading || item.dict || '';
+  const politeStem = isPolite && result.endsWith('ます') ? result.slice(0, -2) : '';
+  const pathway = `${source} -> ${base}${isPolite ? ` -> ${result}` : ''}`;
+  const expression = politeStem
+    ? `${source} -> ${base} -> ${politeStem} + ます = ${result}`
+    : pathway;
+  const action = kind === 'humble' ? "my/our side's action" : "someone else's action";
+  const detail = `Use the special ${kind} verb ${base} for ${action}.${
+    isPolite
+      ? politeStem
+        ? ` Then use its polite form: ${base} -> ${politeStem} + ます = ${result}.`
+        : ` Then use its polite form: ${base} -> ${result}.`
+      : ''
+  }`;
+  return {
+    kind,
+    base,
+    source,
+    result,
+    isPolite,
+    politeStem,
+    expression,
+    rule: { family: `special ${kind} replacement`, short: pathway, detail },
+    groupConnection: `${item.dict || source} is ${groupDisplayLabel(item.group)} for ordinary conjugation, but this ${typeLabel(type).toLowerCase()} target uses a special replacement: ${pathway}.`,
+    nudge: `This target uses a special replacement. Try to recall the ${kind} verb.`,
+  };
 }
 
 // Maps compound form prefixes to their base conjugation type.
@@ -141,7 +178,9 @@ function continuationHint(expected, correct, compound) {
     : 'Apply the next step above.';
 }
 
-function emptyAnswerNudge(item) {
+function emptyAnswerNudge(item, type) {
+  const special = specialKeigoTeaching(item, type);
+  if (special) return special.nudge;
   if (item?.group === 'godan') {
     return 'You have not typed anything yet. First identify the verb group, then look at the final kana of the dictionary form. Use those two facts to decide the first change before typing.';
   }
@@ -295,86 +334,51 @@ function categoryExampleForm(item, type) {
   }
 }
 
-function slashList(values) {
-  return values.filter(Boolean).join(' / ');
-}
-
-function dictStemForFinal(item, ending) {
-  const dict = item?.dict || item?.reading || '';
-  if (ending && dict.endsWith(ending)) return dict.slice(0, -ending.length);
-  return fallbackStem(item, ending);
-}
+const ICHIDAN_LIKE_ENDING = /[いきしちにひみりぎじぢびぴえけせてねへめれげぜでべぺ]る$/;
 
 function learnerCategoryInfo(item) {
   const group = item?.group || '';
   const dict = item?.dict || item?.reading || '';
   const reading = item?.reading || '';
-  const ending = reading.slice(-1);
 
   if (group === 'godan') {
-    const polite = categoryExampleForm(item, 'polite-present');
-    const negative = categoryExampleForm(item, 'plain-negative');
-    const rowShift = slashList([A_ROW[ending], I_ROW[ending], E_ROW[ending], O_ROW[ending]]);
-    const isRuTrap = ending === 'る';
-    const isIkuException = reading === 'いく' || dict === '行く';
+    const label = 'godan / u-verb';
+    const base = reading || dict;
+    const ending = base.slice(-1);
+    if (ICHIDAN_LIKE_ENDING.test(base)) {
+      const negative = categoryExampleForm(item, 'plain-negative');
+      return {
+        label,
+        why: `It looks ichidan (-iru or -eru). Final る becomes ら in ${negative || 'the negative'}.`,
+      };
+    }
     return {
-      label: 'godan / u-verb',
-      why: isRuTrap
-        ? `${dict} ends in る, so it looks like an ichidan (ru-verb) — but it is actually godan (u-verb). The giveaway: when it conjugates, the final る does not just drop. It shifts to the other sounds in its row (ら / り / れ / ろ), called row-shifting, instead of disappearing.`
-        : `${dict} is a godan (u-verb): its final kana ${ending} row-shifts — it changes to the other sounds in its row (${ending} → ${rowShift}) depending on the ending, instead of dropping. That row-shifting is the defining godan trait.`,
-      checks: [
-        isRuTrap
-          ? polite &&
-            negative &&
-            `Tell-tale sign: ${polite} and ${negative} keep a り / ら sound. A true ichidan verb would simply drop る (compare 食べる → 食べます / 食べない).`
-          : polite &&
-            negative &&
-            `Tell-tale sign: the polite form keeps an い-sound and the plain negative keeps an あ-sound — ${polite} shows ${I_ROW[ending]}, ${negative} shows ${A_ROW[ending]}. The final kana changes rather than vanishes.`,
-        isRuTrap &&
-          'Common る-trap verbs to memorize: 帰る, 入る, 走る, and 切る. They look ichidan but row-shift like godan.',
-        isIkuException &&
-          `Heads-up: ${dict} is still godan, but its te / past forms are an exception (行って / 行った), so memorize those separately.`,
-        !isRuTrap &&
-          'Watch for る-ending godan verbs too: words like 帰る, 入る, 走る, and 切る look ichidan at first but row-shift like godan.',
-      ].filter(Boolean),
+      label,
+      why:
+        ending !== 'る' && A_ROW[ending]
+          ? `It ends in ${ending}, a godan ending.`
+          : 'The final kana changes when it conjugates.',
     };
   }
 
   if (group === 'ichidan') {
-    const stem = dictStemForFinal(item, 'る');
-    const negative = categoryExampleForm(item, 'plain-negative');
-    const polite = categoryExampleForm(item, 'polite-present');
     return {
       label: 'ichidan / ru-verb',
-      why: `${dict} is an ichidan (ru-verb): the final る simply drops, and the stem ${stem || 'before る'} stays the same for every form. There is no row-shifting (sound change) like godan.`,
-      checks: [
-        polite &&
-          negative &&
-          `Tell-tale sign: ${polite} and ${negative} just drop る — no り / ら sound appears. A godan る-verb like 帰る would show 帰ります / 帰らない instead.`,
-        'Compare: a る-ending godan verb (帰る, 入る, 走る) row-shifts to ら / り / れ / ろ instead of only dropping る.',
-      ].filter(Boolean),
+      why: 'Ichidan verbs end in -iru or -eru (i or e before る).',
     };
   }
 
   if (group === 'suru') {
-    const stem = dictStemForFinal(item, 'する');
     return {
       label: 'irregular',
-      why: `${dict} is in the irregular bucket: it is ${stem || 'a noun'} + する, and the する part does not follow godan or ichidan rules. The ${stem || 'first'} part stays put while する is the irregular piece.`,
-      checks: [
-        `Recognize it by the する ending: anything built on する is irregular, so its forms are memorized, not derived from a verb-group rule.`,
-        `The ${stem || 'noun'} part never changes; only する does.`,
-      ].filter(Boolean),
+      why: 'The する ending becomes しない in the negative.',
     };
   }
 
   if (group === 'kuru') {
     return {
       label: 'irregular',
-      why: `${dict} is in the irregular bucket: its root sound changes (き / こ / く) depending on the form, so no single godan or ichidan rule fits it.`,
-      checks: [
-        'Recognize 来る as its own pattern and memorize its forms rather than deriving them from a verb group.',
-      ],
+      why: '来る changes its reading from くる to こない in the negative.',
     };
   }
 
@@ -402,10 +406,9 @@ function learnerCategoryInfo(item) {
     const attributive = categoryExampleForm(item, 'adj-attributive');
     return {
       label: 'な-adjective',
-      why: `${dict} is a な-adjective: the base stays the same, and the word after it (a copula like です / だ, or な before a noun) carries the grammar. It behaves more like a noun than like an い-adjective.`,
+      why: `${dict} uses the な-adjective pattern: its base stays the same, its noun-modifying form is ${attributive}, and a copula like です / だ carries the predicate grammar.`,
       checks: [
-        attributive &&
-          `Tell-tale sign: it does not end in a changing い. It takes な before a noun (${attributive} + noun) and です / だ to act as a predicate.`,
+        attributive && `It uses ${attributive} before a noun and です / だ to act as a predicate.`,
       ].filter(Boolean),
     };
   }
@@ -545,6 +548,8 @@ function expectedOnbinRule(item, type, replacement) {
 }
 
 function ruleSummaryFor(item, type, parts, expected) {
+  const special = specialKeigoTeaching(item, type);
+  if (special) return special.rule;
   const ending = originalEndingFor(item);
   const stem = parts.stem || fallbackStem(item, ending);
   const replacement = replacementFromParts(parts, expected, stem);
@@ -579,6 +584,12 @@ function ruleSummaryFor(item, type, parts, expected) {
   }
 
   if (item.group === 'godan') {
+    if (parts.change === 'い' && /(?:なさ|いらっしゃ|おっしゃ|くださ|ござ)る$/.test(item.reading))
+      return {
+        family: 'honorific stem exception',
+        short: `る -> い${parts.suffix ? ` + ${parts.suffix}` : ''}`,
+        detail: 'This honorific verb uses its special い-stem here.',
+      };
     const onbin = expectedOnbinRule(item, type, replacement);
     if (onbin && (type === 'te-form' || type === 'plain-past')) {
       return {
@@ -630,6 +641,8 @@ function targetName(type) {
 
 function groupRuleConnection(item, type, parts, expected) {
   if (!item || isAdjective(item)) return '';
+  const special = specialKeigoTeaching(item, type);
+  if (special) return special.groupConnection;
   const label = groupDisplayLabel(item.group);
   const surface = surfaceFormFor(item, type) || expected;
   const ending = originalEndingFor(item);
@@ -782,7 +795,7 @@ function buildGodanSoundChangeVisual(item, type, parts, expected) {
     const representative = cluster.endings[0];
     return {
       label: cluster.label,
-      kana: active && isIkuException ? replacement : targetMap[representative] || '',
+      kana: active ? replacement : targetMap[representative] || '',
       active,
     };
   }).filter((row) => row.kana);
@@ -889,6 +902,110 @@ export function inferMistakenConjugationPattern(item, type, userAnswer) {
 
 export function getConjugationDebugInfo(word, type, userAnswer = '') {
   const ans = conjugateItem(word, type);
+  if (!ans) {
+    const detail = explainItem(word, type).rule;
+    return {
+      source: word.reading || word.dict || '',
+      targetType: type,
+      targetLabel: typeLabel(type),
+      category: learnerCategoryInfo(word),
+      groupLabel: groupLabel(word),
+      stem: '',
+      originalEnding: '',
+      replacement: '',
+      result: '',
+      formula: { stem: '', originalEnding: '', replacement: '', result: '', expression: '' },
+      rule: { family: 'unavailable', short: 'Form not provided', detail },
+      soundChangeVisual: null,
+      rowShiftVisual: null,
+      routes: {
+        plain: { title: 'Not provided', cells: [], formula: '', detail },
+        polite: null,
+      },
+      groupConnection: '',
+      steps: [
+        { title: 'Form not provided', desc: detail, key: 'rule', label: 'availability', value: '' },
+      ],
+      mistake: null,
+    };
+  }
+  const special = specialKeigoTeaching(word, type);
+  if (special) {
+    const label = typeLabel(type);
+    const formula = {
+      stem: '',
+      originalEnding: '',
+      replacement: special.base,
+      result: ans,
+      expression: special.expression,
+    };
+    const cells = [
+      { label: 'Dictionary form', value: special.source },
+      { label: 'Special verb', value: special.base },
+      ...(special.politeStem ? [{ label: 'Polite stem', value: special.politeStem }] : []),
+      { label: 'Result', value: ans },
+    ];
+    return {
+      source: special.source,
+      targetType: type,
+      targetLabel: label,
+      category: learnerCategoryInfo(word),
+      groupLabel: groupLabel(word),
+      stem: '',
+      originalEnding: '',
+      replacement: special.base,
+      result: ans,
+      formula,
+      rule: special.rule,
+      soundChangeVisual: null,
+      rowShiftVisual: null,
+      routes: {
+        plain: {
+          title: 'From dictionary/plain form',
+          cells,
+          formula: special.expression,
+          detail: special.rule.detail,
+        },
+        polite: null,
+      },
+      groupConnection: special.groupConnection,
+      steps: [
+        {
+          title: 'Identify Word Type & Group',
+          desc: `"${word.dict}" (${word.reading}) means "${word.meaning}" and is ${groupSentenceLabel(word.group)}.`,
+          key: 'group',
+          label: 'group',
+          value: groupLabel(word),
+        },
+        {
+          title: 'Choose the Special Verb',
+          desc: `Replace the whole dictionary verb ${special.source} with the special ${special.kind} verb ${special.base}.`,
+          key: 'split',
+          label: 'special verb',
+          value: special.base,
+        },
+        {
+          title: 'Apply Rule',
+          desc: special.rule.detail,
+          key: 'rule',
+          label: 'rule',
+          value: special.rule.short,
+        },
+        {
+          title: 'Verify Conjugation Result',
+          desc: special.isPolite
+            ? `Use the polite form of the special ${special.kind} verb for this ${label} target.`
+            : `Use the special ${special.kind} verb for this ${label} target.`,
+          key: 'result',
+          label: 'result',
+          value: ans,
+          isResult: true,
+          expected: ans,
+        },
+      ],
+      mistake: inferMistakenConjugationPattern(word, type, userAnswer),
+    };
+  }
   const parts = getConjugationParts(word, type, ans);
   const originalEnding = originalEndingFor(word);
   const stem = parts.stem || fallbackStem(word, originalEnding);
@@ -985,6 +1102,15 @@ export function explainConjugation(verb, type) {
   const stem = reading.slice(0, -1),
     last = reading.slice(-1);
   const intro = `${dict} (${reading}) is ${GROUP_NAMES[group]}.`;
+  if (!result)
+    return {
+      intro,
+      rule: /^(honorific|humble)(-|$)/.test(type)
+        ? 'This word needs an individually reviewed honorific or humble context.'
+        : 'This form is unavailable in the standard practice lane.',
+      derivation: '',
+      note: '',
+    };
   let rule = '',
     derivation = result,
     note = '';
@@ -1057,7 +1183,7 @@ export function explainConjugation(verb, type) {
       ],
     };
     [rule, derivation] = M[type] || ['', result];
-    if (/[いきしちにひみりぎじぢびぴえけせてねへめれげぜでべぺ]る$/.test(reading)) {
+    if (ICHIDAN_LIKE_ENDING.test(reading)) {
       note = `Trap: ${dict} looks ichidan but is godan.`;
     }
     if (type === 'short-causative-passive' && last === 'す') {
@@ -1065,6 +1191,18 @@ export function explainConjugation(verb, type) {
         'す-ending Godan verbs do not use the contracted short causative-passive in standard drills.';
       derivation = `Use regular causative-passive: ${conjugate(verb, 'causative-passive')}`;
       note = 'For forms like 話す, keep させられる instead of shortening.';
+    }
+    if (
+      ['とう', 'こう'].includes(reading) &&
+      ['te-form', 'plain-past', 'conditional-tara'].includes(type)
+    ) {
+      rule = '問う and 請う/乞う retain う in their て / た forms.';
+      derivation = `${reading} + ${type === 'te-form' ? 'て' : type === 'plain-past' ? 'た' : 'たら'} = ${result}`;
+    }
+    if (/(?:なさ|いらっしゃ|おっしゃ|くださ|ござ)る$/.test(reading) && type.startsWith('polite-')) {
+      const politeStem = conjugate(verb, 'masu-stem');
+      rule = 'Use the special honorific い-stem before the polite ending.';
+      derivation = `${politeStem} + ${result.slice(politeStem.length)} = ${result}`;
     }
   } else if (group === 'suru') {
     const compound = reading.endsWith('する') && reading !== 'する' ? reading.slice(0, -2) : '';
@@ -1108,7 +1246,6 @@ export function explainConjugation(verb, type) {
       imperative: '来る → 来い (こい). く→こ.',
       passive: '来る → 来られる. く→こ.',
       causative: '来る → 来させる. く→こ.',
-      'short-causative-passive': 'Short spoken form: 来さされる (こさされる).',
     };
     rule = `${dict} is irregular: く shifts to き (polite/past/te) or こ (negative/potential/volitional).`;
     note = M[type] || '';
@@ -1120,6 +1257,13 @@ export function explainAdjective(adj, type) {
   const result = conjugateAdjective(adj, type);
   const stem = adjectiveStem(adj);
   const intro = `${adj.dict} (${adj.reading}) is ${GROUP_NAMES[adj.group]}.`;
+  if (!result)
+    return {
+      intro,
+      rule: 'This form is unavailable in the standard practice lane.',
+      derivation: '',
+      note: adj.reading === 'かわいい' ? 'かわいそう means pitiable, not looks cute.' : '',
+    };
   let rule = '',
     derivation = result,
     note = '';
@@ -1160,8 +1304,14 @@ export function explainAdjective(adj, type) {
       ],
       'adj-tara': ['Plain past + ら.', `${stem} + かった + ら = ${result}`],
       'adj-negative-tara': ['Plain past negative + ら.', `${stem} + くなかった + ら = ${result}`],
-      'adj-sou': ['Drop い, add そう.', `${stem} + そう = ${result}`],
-      'adj-sugiru': ['Drop い, add すぎる.', `${stem} + すぎる = ${result}`],
+      'adj-sou': [
+        `Drop い, add ${result.endsWith('さそう') ? 'さそう' : 'そう'}.`,
+        `${stem} + ${result.endsWith('さそう') ? 'さそう' : 'そう'} = ${result}`,
+      ],
+      'adj-sugiru': [
+        `Drop い, add ${adj.reading === 'ない' ? 'さすぎる' : 'すぎる'}.`,
+        `${stem} + ${adj.reading === 'ない' ? 'さすぎる' : 'すぎる'} = ${result}`,
+      ],
       'adj-naru': ['Drop い, add くなる.', `${stem} + くなる = ${result}`],
     };
     [rule, derivation] = M[type] || ['', result];
@@ -1186,7 +1336,13 @@ export function explainAdjective(adj, type) {
         `${s} + ではなくて = ${result}`,
       ],
       'adj-adverb': ['Add に for the adverbial form.', `${s} + に = ${result}`],
-      'adj-attributive': ['Add な before a noun.', `${s} + な = ${result}`],
+      'adj-attributive':
+        result === s
+          ? ['Use the base directly before a noun.', result]
+          : [
+              `Add ${result.slice(s.length)} before a noun.`,
+              `${s} + ${result.slice(s.length)} = ${result}`,
+            ],
       'adj-conditional': ['Use なら for the common conditional.', `${s} + なら = ${result}`],
       'adj-negative-conditional': [
         'Make the plain negative, then replace ない with なければ.',
@@ -1205,6 +1361,16 @@ export function explainAdjective(adj, type) {
 
 export function explainItem(item, type) {
   if (isAdjective(item)) return explainAdjective(item, type);
+  const special = specialKeigoTeaching(item, type);
+  if (special) {
+    return {
+      intro: `${item.dict} (${item.reading}) is ${GROUP_NAMES[item.group]}.`,
+      rule: special.rule.detail,
+      derivation: special.expression,
+      note: '',
+      reason: special.groupConnection,
+    };
+  }
   const e = explainConjugation(item, type);
   const common = {
     'masu-stem': 'Use the stem that appears before ます.',
@@ -1310,6 +1476,10 @@ export function explainItem(item, type) {
     'request-kudasai': 'Use the te-form, then add ください.',
     'negative-request': 'Use the negative te-form, then add ください.',
     'negative-te-connective': 'Make the plain negative form, then replace ない with なくて.',
+    'connecting-tari':
+      'Make the plain past form, then add り. Use たり to list examples of activities.',
+    'connecting-nagara':
+      'Remove ます from the polite form, then add ながら to show two actions happening together.',
     'negative-zu': 'Use the ない stem, then add ず. Irregulars: する → せず; 来る → こず.',
     'negative-zuni':
       'Use ず + に for formal or written "without doing." Irregulars: する → せずに; 来る → こずに.',
@@ -1379,23 +1549,29 @@ export function explainItem(item, type) {
 export function stepCoachHint(item, type, typed, reveal = false) {
   const expected = conjugateItem(item, type);
   const exp = explainItem(item, type);
+  if (!expected) return { text: exp.rule, masked: false };
+  const special = specialKeigoTeaching(item, type);
   const compound = compoundBuildInfo(item, type);
   let recipe = [exp.rule, exp.note, safeCompoundRecipe(compound)].filter(Boolean).join(' ').trim();
   // Only a genuine transformation can spoil — the unchanged dictionary form can't.
   const wouldReveal = !!expected && expected !== item.reading && recipe.includes(expected);
   let masked = false;
   if (wouldReveal && !reveal) {
-    recipe = `This is an irregular form, so it doesn't follow the usual pattern — try to recall its special conjugation. Tap Hint again or use "Discuss further" to reveal the steps.`;
+    recipe = special
+      ? `${special.nudge} Tap Hint again or use "Discuss further" to reveal the steps.`
+      : `This is an irregular form, so it doesn't follow the usual pattern — try to recall its special conjugation. Tap Hint again or use "Discuss further" to reveal the steps.`;
     masked = true;
   }
   const got = toHiragana(typed || '') || typed || '';
-  if (!got && !(wouldReveal && reveal)) return { text: emptyAnswerNudge(item), masked };
+  if (!got && !(wouldReveal && reveal)) return { text: emptyAnswerNudge(item, type), masked };
   let correct = 0;
   while (correct < got.length && correct < expected.length && got[correct] === expected[correct])
     correct++;
   let status;
   if (!got) {
-    status = emptyAnswerNudge(item);
+    status = special
+      ? 'Use the special verb above, then type the requested target.'
+      : emptyAnswerNudge(item, type);
   } else if (correct === 0) {
     status = `The very beginning doesn't match yet. ${positionHint(type, got, expected, correct, compound)}`;
   } else if (correct < got.length) {

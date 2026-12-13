@@ -2,6 +2,8 @@ import { ALL_CARD_TYPES } from '../data/conjugationTypes.js';
 import { DEFAULT_PREFS } from '../data/defaults.js';
 import { validateProgressContributionsState } from './progressContributions.js';
 import { progressEpoch } from './syncMetadata.js';
+import { isRecord } from './persistenceContracts.js';
+export { isRecord } from './persistenceContracts.js';
 
 const TYPE_IDS = new Set(['dictionary', ...ALL_CARD_TYPES.map((type) => type.id)]);
 const STRING_KEYS = new Set([
@@ -136,15 +138,6 @@ const NUMBER_KEYS = new Set([
 
 export function learnerDataError(message) {
   return Object.assign(new Error(message), { code: 'LEARNER_DATA_INVALID' });
-}
-
-export function isRecord(value) {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
-  );
 }
 
 function requireValue(test, path, expected) {
@@ -328,6 +321,20 @@ export function validateLearnerState(source, { allowMissingFields = true } = {})
       'Retry queue',
       'card identifiers',
     );
+  if (source.retryOutcomes !== undefined) {
+    requireValue(isRecord(source.retryOutcomes), 'Practice retry outcomes', 'an object');
+    for (const [key, outcome] of Object.entries(source.retryOutcomes))
+      requireValue(
+        !!key &&
+          isRecord(outcome) &&
+          Number.isFinite(outcome.at) &&
+          outcome.at >= 0 &&
+          typeof outcome.eventId === 'string' &&
+          typeof outcome.missed === 'boolean',
+        'Practice retry outcome',
+        'a dated miss or correction',
+      );
+  }
   if (source.enabledTypes && !allowMissingFields)
     requireValue(
       source.enabledTypes.every((id) => TYPE_IDS.has(id)),
@@ -418,6 +425,37 @@ export function validateSnapshotShape(source, template, path = 'state') {
     } else if (example !== null)
       requireValue(typeof value === typeof example, location, `a ${typeof example}`);
   }
+}
+
+/** @param {unknown} value @returns {unknown} */
+function copySnapshotDefault(value) {
+  if (Array.isArray(value)) return value.map(copySnapshotDefault);
+  if (isRecord(value))
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, copySnapshotDefault(child)]),
+    );
+  return value;
+}
+
+/**
+ * Complete only absent fields in the supported static template. Supplied
+ * values, including invalid or undefined values, must remain untouched so
+ * validation can reject them. Empty template maps do not create dynamic rows,
+ * and arrays/history are never completed with invented entries.
+ * Callers must validate the source before completion and the full result after.
+ * @param {Record<string, unknown>} source
+ * @param {Record<string, unknown>} template
+ * @returns {Record<string, unknown>}
+ */
+export function fillMissingSnapshotDefaults(source, template) {
+  const completed = { ...source };
+  for (const [key, example] of Object.entries(template)) {
+    const value = source[key];
+    if (!Object.hasOwn(source, key)) completed[key] = copySnapshotDefault(example);
+    else if (isRecord(value) && isRecord(example))
+      completed[key] = fillMissingSnapshotDefaults(value, example);
+  }
+  return completed;
 }
 
 export function validateBackupContent(data, options = {}) {

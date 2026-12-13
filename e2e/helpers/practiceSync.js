@@ -59,9 +59,13 @@ export function emptyPracticeSnapshot(userId = '') {
   };
 }
 
-/** @param {any} context @param {{ session?: any, url?: string }} [options] */
-export async function seedPracticeContext(context, { session = null, url = '' } = {}) {
+/** @param {any} context @param {{ session?: any, url?: string, answerMode?: 'input' | 'self-check' }} [options] */
+export async function seedPracticeContext(
+  context,
+  { session = null, url = '', answerMode = 'self-check' } = {},
+) {
   const snapshot = emptyPracticeSnapshot(session?.user?.id || '');
+  snapshot.practicePrefs.answerMode = answerMode;
   const authKey = url ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token` : '';
   await context.addInitScript(
     ({ key, snapshot: initial, authKey: sessionKey, session: initialSession }) => {
@@ -176,7 +180,12 @@ export async function expectPracticeTotals(page, attempted, correct) {
   expect(Object.values(stats.byDate).reduce((sum, row) => sum + row.correct, 0)).toBe(correct);
   await page.locator('nav').getByRole('tab', { name: 'Stats', exact: true }).click();
   const dashboard = page.getByRole('region', { name: 'Stats dashboard' });
+  const accuracy = dashboard.getByText('Accuracy', { exact: true }).locator('..');
   await expect(
-    dashboard.getByText(`${Math.round((correct / attempted) * 100)}%`, { exact: true }).first(),
+    accuracy.getByText(`${Math.round((correct / attempted) * 100)}%`, { exact: true }),
   ).toBeVisible();
+  if (attempted === 1)
+    await expect(accuracy.getByText('First attempt', { exact: true })).toBeVisible();
+  else if (attempted === 2)
+    await expect(accuracy.getByText('Early estimate', { exact: true })).toBeVisible();
 }
