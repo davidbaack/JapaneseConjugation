@@ -1,4 +1,5 @@
 export const SENTENCE_REQUEST_TIMEOUT_MS = 15_000;
+export const SENTENCE_PROMPT_GRACE_MS = 2_000;
 
 /**
  * Bound transport, body reading, and retries even when a transport ignores abort.

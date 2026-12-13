@@ -66,6 +66,7 @@ for (const viewport of [
 ]) {
   test(`sentence fallback stays below source metadata at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    await page.route('**/rest/v1/sentences?**', (route) => route.fulfill({ json: [] }));
     for (const source of [
       { selectionOrigin: 'new', label: 'New' },
       { selectionOrigin: 'review', label: 'Review' },
@@ -82,7 +83,8 @@ for (const viewport of [
       });
       const badge = page.getByLabel('Current card source');
       const notice = page.getByText(
-        'No reviewed sentence for this word and form yet. Practice the word below.',
+        'Sentence context is unavailable for this card. Practice the word below.',
+        { exact: true },
       );
       await expect(badge).toHaveText(source.label);
       await expect(notice).toBeVisible();

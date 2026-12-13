@@ -51,7 +51,7 @@ import { DEFAULT_PREFS, STORAGE_KEY } from '../data/defaults.js';
 import { getJapaneseVoices } from '../utils/speech.js';
 import { mergePracticePrefs } from '../utils/practicePrefs.js';
 import { STARTER_VERBS, STARTER_ADJECTIVES } from '../data/starterWords.js';
-import { loadVerbLexicon } from '../data/verbLexicon.js';
+import { loadBundledVerbLexicon } from '../data/bundledVerbLexicon.js';
 import * as supabaseClientModule from '../utils/supabase.js';
 import {
   cloudCommitTimestamp,
@@ -641,7 +641,7 @@ function useAppController() {
     function startLoad() {
       const starterCount = STARTER_VERBS.length + STARTER_ADJECTIVES.length;
       setVocabStatus({ kind: 'loading', count: starterCount, message: '' });
-      loadVerbLexicon()
+      loadBundledVerbLexicon()
         .then((data) => {
           if (cancelled) return;
           setBuiltInVerbs(data.verbs);

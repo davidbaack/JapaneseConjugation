@@ -292,6 +292,8 @@ export function AnswerInputPanel({
     submit,
   ]);
 
+  if (phase === 'loading') return null;
+
   return phase === 'answering' ? (
     <>
       <div className="flex justify-center mb-4">

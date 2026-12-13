@@ -11,6 +11,7 @@ import { useApp } from '../state/AppStateContext.jsx';
 import { snapshotStudyWord } from '../utils/studySnapshot.js';
 import ScriptDisplay from '../components/ScriptDisplay.jsx';
 import { lessonForType } from '../data/lessonContent.js';
+import { resolveStarterSentenceWord } from '../data/bundledVerbLexicon.js';
 import { ChatPanel } from '../components/ChatPanel.jsx';
 import { toHiragana, toHiraganaProgress, toKanaInputValue } from '../utils/romaji.js';
 import {
@@ -61,7 +62,7 @@ import { sentenceDisplay } from '../utils/sentenceDisplay.js';
 import { fetchBundledSentence } from '../utils/sentenceCorpus.js';
 import { fetchTailoredSentence } from '../utils/sentenceLibrary.js';
 import { buildSentencePromptModel } from '../utils/sentencePrompt.js';
-import { withSentenceDeadline } from '../utils/sentenceDeadline.js';
+import { SENTENCE_PROMPT_GRACE_MS, withSentenceDeadline } from '../utils/sentenceDeadline.js';
 import {
   bumpSessionMistakePattern,
   labRouteForMistakePattern,
@@ -115,7 +116,6 @@ const DICTIONARY_TYPE_INFO = { label: 'Dictionary Form', sub: '辞書形', hint:
 const REVIEW_LIMIT_SOURCES = new Set(['lab']);
 const REVIEW_SESSION_HISTORY_SIZE = 4;
 const CORRECT_AUTO_ADVANCE_MS = 850;
-const SENTENCE_PROMPT_GRACE_MS = 250;
 const SENTENCE_ENTRY_FRESH_MS = 60_000;
 const SESSION_RECENT_OUTCOME_LIMIT = 6;
 const KANJI = /\p{Script=Han}/u;
@@ -418,7 +418,17 @@ function loadPersistedCurrent(state, words, enabledTypes, prefs) {
       clearPersistedCurrent();
       return null;
     }
-    const word = snapshotWord || resolvedWord;
+    let word = snapshotWord || resolvedWord;
+    // Older snapshots omitted the exercise gloss that sentence approvals bind.
+    if (
+      snapshotWord &&
+      !snapshotWord.exerciseMeaning &&
+      resolvedWord?.exerciseMeaning &&
+      snapshotWord.reading === resolvedWord.reading &&
+      snapshotWord.meaning === resolvedWord.meaning
+    ) {
+      word = { ...snapshotWord, exerciseMeaning: resolvedWord.exerciseMeaning };
+    }
     const card = buildFocusCard(state, word, saved.type);
     const restoredCard = card
       ? { ...card, ...(saved.sourceType ? { sourceType: saved.sourceType } : {}) }
@@ -792,15 +802,24 @@ export default function StudyView({ mode = 'practice' }) {
 
     let request;
     request = withSentenceDeadline(async (signal) => {
+      const resolvedWord = resolveStarterSentenceWord(word);
       const bundled = await fetchBundledSentence(word, type);
       signal.throwIfAborted();
-      return bundled || fetchTailoredSentence(word, type);
+      if (bundled) return bundled;
+      const reviewedWord = await resolvedWord;
+      signal.throwIfAborted();
+      if (reviewedWord === word) return fetchTailoredSentence(word, type);
+      const reviewedBundled = await fetchBundledSentence(reviewedWord, type);
+      signal.throwIfAborted();
+      return reviewedBundled || fetchTailoredSentence(reviewedWord, type);
     })
       .then((entry) => {
         if (entry?.jaTemplate) {
           const expiresAt = Math.min(
             Date.now() + SENTENCE_ENTRY_FRESH_MS,
-            'revalidateAfter' in entry ? entry.revalidateAfter : Infinity,
+            'revalidateAfter' in entry && typeof entry.revalidateAfter === 'number'
+              ? entry.revalidateAfter
+              : Infinity,
           );
           sentenceEntryCacheRef.current.set(key, { entry, expiresAt });
           return entry;
@@ -895,15 +914,13 @@ export default function StudyView({ mode = 'practice' }) {
     sentenceType,
     sentenceWord,
   ]);
-  const sentencePrompt =
-    finalizedSentencePrompt?.key === sentencePromptStateKey &&
-    finalizedSentencePrompt?.card === current
-      ? finalizedSentencePrompt.prompt
-      : null;
   const sentencePromptResolved =
     sentencePromptEligible &&
     finalizedSentencePrompt?.key === sentencePromptStateKey &&
     finalizedSentencePrompt?.card === current;
+  const sentencePrompt = sentencePromptResolved ? finalizedSentencePrompt.prompt : null;
+  const sentencePromptPending =
+    phase === 'answering' && sentencePromptEligible && !sentencePromptResolved;
   const sentenceUnavailable = sentencePromptResolved && !sentencePrompt;
   const sentencePromptView = useMemo(
     () =>
@@ -1166,21 +1183,29 @@ export default function StudyView({ mode = 'practice' }) {
   }, [practicePrefs.minimalPairSetId, setCurrent]);
 
   useLayoutEffect(() => {
-    if (phase === 'answering') committedAttemptRef.current = null;
-    if (phase === 'answering' && inputRef.current) {
-      focusWithoutScroll(inputRef.current);
-      refocusAfterAutoAdvanceRef.current = false;
-    }
+    if (phase !== 'answering') return;
+    committedAttemptRef.current = null;
+    answerStartedAtRef.current = 0;
   }, [current, phase]);
 
   useLayoutEffect(() => {
-    latestSpeechAttemptRef.current = { card: current, phase, answerMode, submit };
+    if (phase !== 'answering' || sentencePromptPending) return;
+    answerStartedAtRef.current ||= Date.now();
+    if (inputRef.current) {
+      focusWithoutScroll(inputRef.current);
+      refocusAfterAutoAdvanceRef.current = false;
+    }
+  }, [current, phase, sentencePromptPending]);
+
+  useLayoutEffect(() => {
+    latestSpeechAttemptRef.current = {
+      card: current,
+      phase: sentencePromptPending ? 'loading' : phase,
+      answerMode,
+      submit,
+    };
     advanceReviewRef.current = advanceFromReview;
   });
-
-  useEffect(() => {
-    if (phase === 'answering') answerStartedAtRef.current = Date.now();
-  }, [currentPracticeKey, phase]);
 
   useEffect(() => {
     answerComposingRef.current = false;
@@ -1277,10 +1302,10 @@ export default function StudyView({ mode = 'practice' }) {
       speechRecognitionRef.current = null;
     }
     setSpeechListening(false);
-  }, [currentPracticeKey, phase, answerMode]);
+  }, [currentPracticeKey, phase, answerMode, sentencePromptPending]);
 
   useEffect(() => {
-    if (!current || phase !== 'answering') return;
+    if (!current || phase !== 'answering' || sentencePromptPending) return;
     if (answerMode !== 'speak') return;
     if (!speechRecognitionAvailable) return;
     if (speechListening || speechRecognitionRef.current) return;
@@ -1290,7 +1315,14 @@ export default function StudyView({ mode = 'practice' }) {
     startSpeechAnswer({ auto: true });
     // startSpeechAnswer closes over the current spoken-answer targets.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPracticeKey, phase, answerMode, speechRecognitionAvailable, speechListening]);
+  }, [
+    currentPracticeKey,
+    phase,
+    answerMode,
+    speechRecognitionAvailable,
+    speechListening,
+    sentencePromptPending,
+  ]);
 
   useEffect(() => {
     setReviewBase(state.session.reviewed || 0);
@@ -1864,7 +1896,7 @@ export default function StudyView({ mode = 'practice' }) {
 
   function startSpeechAnswer(options = {}) {
     const auto = options.auto === true;
-    if (!current || phase !== 'answering') return;
+    if (!current || phase !== 'answering' || sentencePromptPending) return;
     if (speechListening || speechRecognitionRef.current) {
       if (auto) return;
       stopSpeechRecognition();
@@ -2997,7 +3029,18 @@ export default function StudyView({ mode = 'practice' }) {
             tabIndex={transformationMode ? undefined : -1}
             className="min-w-0"
           >
-            <div className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800">
+            {sentencePromptPending && (
+              <div
+                role="status"
+                className="rounded-2xl border border-stone-200 bg-white p-8 text-center text-sm text-stone-600 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400"
+              >
+                Loading sentence context…
+              </div>
+            )}
+            <div
+              hidden={sentencePromptPending}
+              className="bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800"
+            >
               <div className="px-4 pb-3 pt-4 text-center max-[359px]:pt-2 sm:px-6 sm:pb-6 sm:pt-7">
                 <div className="mb-3 grid grid-cols-2 items-center gap-x-2 gap-y-1 max-[359px]:mb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-y-0">
                   <span className="justify-self-start rounded-full bg-stone-50 px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-stone-200/80 dark:bg-stone-950/70 dark:text-stone-400 dark:ring-stone-800">
@@ -3024,7 +3067,7 @@ export default function StudyView({ mode = 'practice' }) {
                 </div>
                 {sentenceUnavailable && (
                   <p className="mx-auto mb-3 max-w-md text-xs leading-relaxed text-stone-500 dark:text-stone-400">
-                    No reviewed sentence for this word and form yet. Practice the word below.
+                    Sentence context is unavailable for this card. Practice the word below.
                   </p>
                 )}
                 {sentencePrompt && !hidePromptText && (
@@ -3126,7 +3169,7 @@ export default function StudyView({ mode = 'practice' }) {
                 <div className="mt-3 flex flex-col gap-1 max-[359px]:mt-2 sm:mt-4">
                   <AnswerInputPanel
                     sentencePrompt={sentencePrompt}
-                    phase={phase}
+                    phase={sentencePromptPending ? 'loading' : phase}
                     transformationMode={transformationMode}
                     transformationActionLabel={transformationActionLabel}
                     targetTypeInfo={targetTypeInfo}
@@ -3215,14 +3258,16 @@ export default function StudyView({ mode = 'practice' }) {
                 )}
               </div>
             </div>
-            <PracticeAnswerTip
-              phase={phase}
-              answerMode={answerMode}
-              selfCheckOpen={selfCheckOpen}
-              listeningPrompt={listeningPrompt}
-              showPromptText={showPromptText}
-              speechRecognitionAvailable={speechRecognitionAvailable}
-            />
+            {!sentencePromptPending && (
+              <PracticeAnswerTip
+                phase={phase}
+                answerMode={answerMode}
+                selfCheckOpen={selfCheckOpen}
+                listeningPrompt={listeningPrompt}
+                showPromptText={showPromptText}
+                speechRecognitionAvailable={speechRecognitionAvailable}
+              />
+            )}
           </div>
           {formPanel}
         </div>
